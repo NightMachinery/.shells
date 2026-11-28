@@ -172,18 +172,18 @@ control commands (`nightlight`, `brightness`, `blueutil`, `tesseract`,
 used. `setup/macOS/workstation-tools.json` is the profile: the formulae to
 install, and the command names that must resolve afterwards, grouped by use.
 `setup/macOS/workstation-tools.py` audits it, and with `--apply` installs what
-is missing, writing one log per formula and an `audit.json` under
-`~/.local/state/mac-bootstrap/`:
+is missing, including Kitty's ALM Fixed font. It writes one log per formula
+and an `audit.json` under `~/.local/state/mac-bootstrap/`:
 
 ```zsh
 ~/scripts/setup/macOS/workstation-tools.py           #: audit only
 ~/scripts/setup/macOS/workstation-tools.py --apply   #: install, then audit
 ```
 
-It exits non-zero while any formula or command is missing. It does not install
-GUI apps, provider logins, or the native helpers (`pbv`, `input_lang_get_objc`,
-the legacy `xml2` family); their recipes are in the profile's
-`native_helpers`, and the command audit reports them until they are built.
+It exits non-zero while any required formula, command or font is missing.
+GUI apps and provider logins have separate setup steps. The profile's
+`native_helpers` contains recipes for `pbv`, `input_lang_get_objc` and the
+legacy `xml2` family. The command audit reports them until they are built.
 
 Three traps it handles, all seen on a fresh Mac:
 
@@ -321,7 +321,11 @@ macOS has no `/bin/dash`. Compile Kitty's bundled `kitty.terminfo` into
 `~/.terminfo`, and verify `TERM=xterm-kitty infocmp` and an interactive login
 shell. Recheck the symlink targets before launching the GUI.
 
-Copy the configured font files directly into `~/Library/Fonts`, preserving
+Kitty uses ALM Fixed for Persian text. The workstation installer downloads the
+TrueType release, verifies its SHA-256 and installs it in `~/Library/Fonts`
+if the font is missing. [ALM Fixed on CTAN](https://ctan.org/pkg/almfixed)
+
+Copy the other configured font files directly into `~/Library/Fonts`, preserving
 changed destination files in a small backup. The current selection includes
 Fira Code, Fira Mono, Victor Mono, Symbols Nerd Font Mono and the legacy
 all-the-icons families. Copy actual font files rather than another account's
