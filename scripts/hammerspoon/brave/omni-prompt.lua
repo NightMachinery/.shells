@@ -1,5 +1,6 @@
 return function(config)
-    local O={version="1.2.0",generation=0,querySerial=0,baseChoices={},historyRows={}}
+    local O={version="1.3.0",generation=0,querySerial=0,baseChoices={},historyRows={}}
+    local tabCache=config.tabCache or {}
     local sources=config.sources or {tabs=true,bookmarks=true,history=true}
     local recentBookmarks=sources.bookmarks and ChooserSearch.recent("bookmarks")
     local function complete(choice)
@@ -178,29 +179,34 @@ return function(config)
                 O.exclude[#O.exclude+1]=row.url
             end
         end
-        -- Only show recent tab rows from this browser process. Replacement always
-        -- waits for this opening's own active ID, even on a cache hit.
+        -- Variants share the last successful list from this browser process.
+        -- Replacement always waits for this opening's own active ID.
         local pid=type(app)~="boolean" and app.pid and app:pid()
-        local cached=O.tabCache
-        if not pid or not cached or cached.pid~=pid or hs.timer.absoluteTime()-cached.time>15e9 then
-            cached=nil;O.tabCache=nil
+        local cached
+        if sources.tabs then
+            if pid and tabCache.pid==pid then cached=tabCache.tabs end
+            tabCache.pid,tabCache.tabs,tabCache.request=pid,cached,opening
         end
-        installTabs(cached and cached.tabs or {})
+        installTabs(cached or {})
         O.chooser:query(query or "")
         render()
         ChooserSearch.fit(O.chooser):show()
         placeCaretAfterPrefix(query)
         local function ready(result)
+            -- A dismissed chooser can still warm the cache. A newer request or
+            -- browser termination revokes the old callback's right to update it.
+            if sources.tabs and tabCache.request==opening then
+                tabCache.request=nil
+                if pid and result.ok and not O.stopped then tabCache.tabs=result.tabs end
+            end
             if O.stopped or O.opening~=opening then return end
             opening.pending=false
             opening.id=result.ok and result.activeTabId or nil
             if opening.onReady then opening.onReady();opening.onReady=nil end
             if generation~=O.generation or not O.chooser:isVisible() then return end
             O.queryActions.targetTabId=opening.id
-            if sources.tabs then
-                local tabs=result.ok and result.tabs or {}
-                O.tabCache=result.ok and pid and {tabs=tabs,pid=pid,time=hs.timer.absoluteTime()} or nil
-                installTabs(tabs)
+            if sources.tabs and result.ok then
+                installTabs(result.tabs)
                 render(cached or (O.chooser.selectedRow and (O.chooser:selectedRow() or 0)>1))
             end
             if not result.ok then config.unavailable(result.error) end

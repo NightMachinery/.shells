@@ -259,10 +259,11 @@ M.bookmarkStore = dofile(nightdir .. "/hammerspoon/brave/bookmarks.lua")({})
 M.browserHistory = dofile(nightdir .. "/hammerspoon/brave/history.lua")({browser=browser.id})
 M.variantConfig = dofile(nightdir .. "/hammerspoon/brave/omni-variants.lua")
 M.omniVariants={}
+M.tabCache={}
 local variants=M.variantConfig.load(unavailable)
 for _,variant in ipairs(variants) do
     M.omniVariants[variant.id]=dofile(nightdir .. "/hammerspoon/brave/omni-prompt.lua")({
-        engine=M.tabs, bookmarks=M.bookmarkStore, history=M.browserHistory,
+        engine=M.tabs, bookmarks=M.bookmarkStore, history=M.browserHistory, tabCache=M.tabCache,
         braveInFront=braveInFront, unavailable=unavailable, searchAliases=M.searchAliases,
         id=variant.id,name=variant.name, sources=variant.sources, magic=variant.magic, queryActions=variant.queryActions,
     })

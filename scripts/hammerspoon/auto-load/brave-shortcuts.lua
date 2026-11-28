@@ -25,7 +25,17 @@ function B.stop()
     for _,context in pairs(B.contexts) do context.stop() end
 end
 BraveShortcuts=B.context("brave")
-B.watcher=hs.application.watcher.new(function(_,event)
+B.watcher=hs.application.watcher.new(function(_,event,app)
+    if event==hs.application.watcher.terminated and app then
+        local pid=app:pid()
+        for _,context in pairs(B.contexts) do
+            local cache=context.tabCache
+            if pid and cache.pid==pid then
+                cache.pid,cache.tabs,cache.request=nil,nil,nil
+                for _,variant in pairs(context.omniVariants) do variant.cancel() end
+            end
+        end
+    end
     if event==hs.application.watcher.activated or event==hs.application.watcher.deactivated or
         event==hs.application.watcher.terminated then B.sync() end
 end):start()

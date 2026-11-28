@@ -10,6 +10,7 @@ Chromium browser and picking one is just a matter of setting that variable.
 macOS only. The code is `zshlang/auto-load/others/browsers/chrome, gen.zsh`.
 
 For interactive tab, bookmark and history search, press **Cmd+.** in Brave.
+It searches the last tab list from this browser session while Brave refreshes it.
 See the [Hammerspoon browser shortcuts](../hammerspoon/docs/browser-shortcuts.md).
 
 ## The generic layer
