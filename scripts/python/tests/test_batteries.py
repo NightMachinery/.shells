@@ -86,7 +86,8 @@ class BatteriesTest(unittest.TestCase):
                     return "50%; discharging present: true"
                 return {"batteries": [dict(part="battery", level_percent=42, charging="no")]}
 
-        with patch.object(b.shutil, "which", return_value="/synthetic/bosectl"):
+        with patch.object(b.shutil, "which", return_value="/synthetic/bosectl"), \
+                patch.object(b, "controller_batteries", return_value={}):
             rows = b.probe_mac(FixtureReader())
         queries = [argv for argv in calls if argv[0] == "/synthetic/bosectl"]
         self.assertEqual(len(queries), 2)
@@ -103,9 +104,30 @@ class BatteriesTest(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, outputs[argv[0]], b"")
 
         reader = b.Reader()
-        with patch.object(b.subprocess, "run", run):
+        with patch.object(b.subprocess, "run", run), patch.object(b, "controller_batteries", return_value={}):
             b.probe_mac(reader)
         self.assertEqual(reader.warnings, [])
+
+    def test_8bitdo_power_byte(self):
+        report = lambda power, report_id=4: bytes([report_id] + [0] * 13 + [power] + [0] * 17)
+        self.assertEqual(b.eightbitdo_power(report(0x64)), dict(part="battery", level_percent=100, charging="complete"))
+        self.assertEqual(b.eightbitdo_power(report(0x80 | 55))["charging"], "yes")
+        self.assertEqual(b.eightbitdo_power(report(0x80 | 55))["level_percent"], 55)
+        self.assertEqual(b.eightbitdo_power(report(0))["charging"], "no")
+        for bad in (report(0x64, 3), report(0x7F), report(0x64)[:14], None):
+            self.assertIsNone(b.eightbitdo_power(bad))
+
+    def test_8bitdo_controller_matched_by_address_or_listed_when_wired(self):
+        pad = dict(name="8BitDo Pro 3", address="e417d837bb17", detail="",
+                   batteries=[dict(part="battery", level_percent=37, charging="yes")])
+        wired = dict(name="8BitDo Pro 2", address="", detail="no battery report in this mode; switch the controller to D-input",
+                     batteries=[])
+        devices = inventory(("Couch pad", dict(device_address="E4:17:D8:37:BB:17")))
+        rows = b.mac_peripherals(devices, [], {"e417d837bb17": pad, "local:hid:8bitdo:7": wired})
+        self.assertEqual([(r["name"], r["level_percent"], r["charging"], r["identity"]) for r in rows],
+                         [("Couch pad", 37, "yes", "bluetooth:e417d837bb17"),
+                          ("8BitDo Pro 2", None, "unknown", "local:hid:8bitdo:7")])
+        self.assertIn("D-input", rows[1]["detail"])
 
     def test_multipoint_one_identity_two_hosts_and_conflicting_readings(self):
         left = b.reading("Headset", 70, identity="bluetooth:000000000003", charging="no")

@@ -98,16 +98,19 @@ def headphone_brand(name, properties):
     return None
 
 
-def mac_peripherals(bluetooth, registry, headphones):
+def mac_peripherals(bluetooth, registry, helpers):
+    """helpers: readings from brand protocols (headphone tools, controller reports), keyed by address."""
     hid = {}
     for device in registry_devices(registry):
         key = address(device.get("DeviceAddress") or device.get("BD_ADDR"))
         key = key or f"local:hid:{device.get('IORegistryEntryID', device.get('Product'))}"
         hid[key] = device
     rows = []
-    for key, (name, properties) in connected_devices(bluetooth).items():
+    connected = connected_devices(bluetooth)
+    for key, (name, properties) in connected.items():
         identity = f"bluetooth:{key}" if address(key) else key
-        parts = headphones.get(key, {}).get("batteries", [])
+        helper = helpers.get(key, {})
+        parts = helper.get("batteries", [])
         if parts:
             for part in parts:
                 rows.append(reading(name, part.get("level_percent"), identity=identity,
@@ -121,8 +124,18 @@ def mac_peripherals(bluetooth, registry, headphones):
             else:
                 device = hid.get(key, {})
                 charging = "yes" if device.get("BatteryIsCharging") or device.get("IsCharging") else "unknown"
-                rows.append(reading(name, device.get("BatteryPercent"), identity=identity, charging=charging))
+                rows.append(reading(name, device.get("BatteryPercent"), identity=identity, charging=charging,
+                                    detail=helper.get("detail", "")))
         hid.pop(key, None)
+    # Helper readings for devices outside the Bluetooth inventory, such as a wired controller.
+    for key, helper in helpers.items():
+        if key in connected or "name" not in helper:
+            continue
+        identity = f"bluetooth:{key}" if address(key) else key
+        for part in helper.get("batteries") or [{}]:
+            rows.append(reading(helper["name"], part.get("level_percent"), identity=identity,
+                                part=part.get("part", "battery"), charging=part.get("charging", "unknown"),
+                                detail=helper.get("detail", "")))
     for key, device in hid.items():
         if bluetooth is not None and str(device.get("Transport", "")).lower() == "bluetooth":
             continue
@@ -131,6 +144,152 @@ def mac_peripherals(bluetooth, registry, headphones):
         rows.append(reading(device.get("Product", "Peripheral"), device["BatteryPercent"],
                             identity=identity, charging=charging))
     return rows
+
+
+def mac_hid_reports(vendor, wait):
+    """The first input reports of every HID device from one vendor, read through IOKit.
+    Devices are opened without seizing them, so games and browsers keep their input."""
+    import ctypes
+    import ctypes.util
+    iokit = ctypes.cdll.LoadLibrary(ctypes.util.find_library("IOKit"))
+    cf = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
+    P, Long = ctypes.c_void_p, ctypes.c_long
+
+    def bind(library, name, restype, *argtypes):
+        function = getattr(library, name)
+        function.restype, function.argtypes = restype, list(argtypes)
+        return function
+
+    callback_type = ctypes.CFUNCTYPE(None, P, ctypes.c_int32, P, ctypes.c_int, ctypes.c_uint32,
+                                     ctypes.POINTER(ctypes.c_uint8), Long)
+    make_string = bind(cf, "CFStringCreateWithCString", P, P, ctypes.c_char_p, ctypes.c_uint32)
+    make_number = bind(cf, "CFNumberCreate", P, P, ctypes.c_int, P)
+    make_dictionary = bind(cf, "CFDictionaryCreateMutable", P, P, Long, P, P)
+    set_value = bind(cf, "CFDictionarySetValue", None, P, P, P)
+    release = bind(cf, "CFRelease", None, P)
+    type_of = bind(cf, "CFGetTypeID", Long, P)
+    string_type, number_type = bind(cf, "CFStringGetTypeID", Long)(), bind(cf, "CFNumberGetTypeID", Long)()
+    string_value = bind(cf, "CFStringGetCString", ctypes.c_bool, P, ctypes.c_char_p, Long, ctypes.c_uint32)
+    number_value = bind(cf, "CFNumberGetValue", ctypes.c_bool, P, ctypes.c_int, P)
+    set_count = bind(cf, "CFSetGetCount", Long, P)
+    set_values = bind(cf, "CFSetGetValues", None, P, P)
+    run_loop = bind(cf, "CFRunLoopGetCurrent", P)()
+    run_in_mode = bind(cf, "CFRunLoopRunInMode", ctypes.c_int32, P, ctypes.c_double, ctypes.c_bool)
+    create_manager = bind(iokit, "IOHIDManagerCreate", P, P, ctypes.c_uint32)
+    set_matching = bind(iokit, "IOHIDManagerSetDeviceMatching", None, P, P)
+    copy_devices = bind(iokit, "IOHIDManagerCopyDevices", P, P)
+    get_property = bind(iokit, "IOHIDDeviceGetProperty", P, P, P)
+    open_device = bind(iokit, "IOHIDDeviceOpen", ctypes.c_int32, P, ctypes.c_uint32)
+    close_device = bind(iokit, "IOHIDDeviceClose", ctypes.c_int32, P, ctypes.c_uint32)
+    register = bind(iokit, "IOHIDDeviceRegisterInputReportCallback", None, P, P, Long, callback_type, P)
+    schedule = bind(iokit, "IOHIDDeviceScheduleWithRunLoop", None, P, P, P)
+    unschedule = bind(iokit, "IOHIDDeviceUnscheduleFromRunLoop", None, P, P, P)
+    default_mode = P.in_dll(cf, "kCFRunLoopDefaultMode")
+    utf8, sint64 = 0x08000100, 4
+    keys = {}
+
+    def key(name):
+        if name not in keys:
+            keys[name] = make_string(None, name.encode(), utf8)
+        return keys[name]
+
+    def text(device, name):
+        value, buffer = get_property(device, key(name)), ctypes.create_string_buffer(256)
+        return buffer.value.decode(errors="replace") if (
+            value and type_of(value) == string_type and string_value(value, buffer, 256, utf8)) else ""
+
+    def number(device, name):
+        value, result = get_property(device, key(name)), ctypes.c_int64()
+        return result.value if (
+            value and type_of(value) == number_type and number_value(value, sint64, ctypes.byref(result))) else None
+
+    callbacks = [P.in_dll(cf, f"kCFTypeDictionary{kind}CallBacks") for kind in ("Key", "Value")]
+    matching = make_dictionary(None, 0, ctypes.addressof(callbacks[0]), ctypes.addressof(callbacks[1]))
+    vendor_number = make_number(None, sint64, ctypes.byref(ctypes.c_int64(vendor)))
+    set_value(matching, key("VendorID"), vendor_number)
+    manager = create_manager(None, 0)
+    set_matching(manager, matching)
+    device_set = copy_devices(manager)
+    found, opened = [], []
+    try:
+        count = set_count(device_set) if device_set else 0
+        handles = (P * count)()
+        if count:
+            set_values(device_set, handles)
+        for handle in handles:
+            entry = dict(product_id=number(handle, "ProductID"), name=text(handle, "Product"),
+                         serial=text(handle, "SerialNumber"), transport=text(handle, "Transport"),
+                         location=number(handle, "LocationID"), reports={})
+            found.append(entry)
+            if open_device(handle, 0) != 0:
+                continue
+
+            def on_report(context, result, sender, kind, report_id, report, length, entry=entry):
+                entry["reports"].setdefault(report_id, bytes(report[:length]))
+
+            buffer, function = (ctypes.c_uint8 * 64)(), callback_type(on_report)
+            opened.append((handle, buffer, function))  # Both must outlive the run loop.
+            register(handle, buffer, 64, function, None)
+            schedule(handle, run_loop, default_mode)
+        deadline = time.monotonic() + wait
+        while opened and time.monotonic() < deadline and not all(entry["reports"] for entry in found):
+            run_in_mode(default_mode, 0.05, False)
+    finally:
+        for handle, _, _ in opened:
+            unschedule(handle, run_loop, default_mode)
+            close_device(handle, 0)
+        for value in (device_set, manager, matching, vendor_number, *keys.values()):
+            if value:
+                release(value)
+    return found
+
+
+# 8BitDo pads in D-input mode send "enhanced" input report 4. Byte 14 is the power state:
+# bit 7 is set while charging, the low 7 bits are the percentage, and 100 means full.
+# Layout from SDL (src/joystick/hidapi/SDL_hidapi_8bitdo.c); checked on a Pro 3 over Bluetooth.
+EIGHTBITDO_VENDOR = 0x2DC8
+EIGHTBITDO_POWER_PRODUCTS = {0x6000: "8BitDo SF30 Pro", 0x6100: "8BitDo SF30 Pro", 0x6001: "8BitDo SN30 Pro",
+                             0x6101: "8BitDo SN30 Pro", 0x6003: "8BitDo Pro 2", 0x6006: "8BitDo Pro 2",
+                             0x6009: "8BitDo Pro 3"}
+
+
+def eightbitdo_power(report):
+    if not report or len(report) < 15 or report[0] != 4 or report[14] & 0x7F > 100:
+        return None
+    level = report[14] & 0x7F
+    return dict(part="battery", level_percent=level,
+                charging="complete" if level == 100 else "yes" if report[14] & 0x80 else "no")
+
+
+def eightbitdo_controllers(wait=1.5):
+    """Every connected 8BitDo HID device, with its battery or the reason it has none."""
+    controllers = []
+    for device in mac_hid_reports(EIGHTBITDO_VENDOR, wait):
+        product, reports = device["product_id"], device["reports"]
+        known = product in EIGHTBITDO_POWER_PRODUCTS
+        power = eightbitdo_power(reports.get(4)) if known else None
+        detail = "" if power else (
+            f"model 0x{product or 0:04x} has no known battery report" if not known else
+            f"no input report within {wait:g}s" if not reports else
+            "firmware lacks the enhanced report; update it with 8BitDo Ultimate Software" if 3 in reports else
+            "no battery report in this mode; switch the controller to D-input")
+        controllers.append(dict(name=device["name"] or EIGHTBITDO_POWER_PRODUCTS.get(product, "8BitDo controller"),
+                                address=address(device["serial"]), product_id=f"0x{product or 0:04x}",
+                                transport=device["transport"], location=device["location"],
+                                batteries=[power] if power else [], detail=detail))
+    # A USB pad can expose several HID interfaces; keep only the one that reports power.
+    powered = {row["location"] for row in controllers if row["batteries"]}
+    return [row for row in controllers if row["batteries"] or row["location"] not in powered]
+
+
+def controller_batteries(reader):
+    """Controller readings keyed like connected_devices(), for pads macOS reports no level for."""
+    try:
+        controllers = eightbitdo_controllers(max(0.1, min(1.5, reader.deadline - time.monotonic() - 1)))
+    except (OSError, AttributeError, TypeError, ValueError):
+        reader.warnings.append("8BitDo controller batteries unavailable")
+        return {}
+    return {row["address"] or f"local:hid:8bitdo:{row['location']}": row for row in controllers}
 
 
 def probe_mac(reader):
@@ -142,7 +301,7 @@ def probe_mac(reader):
     if bluetooth is not None and not any(bluetooth.get("SPBluetoothDataType", [])):
         reader.warnings.append("Bluetooth inventory unavailable")
         bluetooth = None
-    headphones = {}
+    helpers = controller_batteries(reader)
     for key, (name, properties) in connected_devices(bluetooth).items():
         brand = headphone_brand(name, properties)
         tool = shutil.which(f"{brand}ctl") if brand else None
@@ -153,8 +312,8 @@ def probe_mac(reader):
             argv = [tool, "--mac", mac, "--json", "--color=never", "battery"]
             if brand == "bose":
                 argv = [tool, "battery", "--mac", mac, "--json", "--color=never"]
-            headphones[key] = reader.get(f"{name} battery", argv, json.loads) or {}
-    return laptop_readings(laptop) + mac_peripherals(bluetooth, registry, headphones)
+            helpers[key] = reader.get(f"{name} battery", argv, json.loads) or {}
+    return laptop_readings(laptop) + mac_peripherals(bluetooth, registry, helpers)
 
 
 def probe_android(reader):
@@ -502,13 +661,32 @@ def render(report, color=False):
                 state = "conflicting readings: " + ", ".join(
                     f"{s['level_percent'] if s['level_percent'] is not None else '?'}% {s['charging']}@{s['host']}" for s in row["observations"])
             elif row["level_min"] is None:
-                state = "not reported"
+                state = row["observations"][0]["detail"] or "not reported"
             print(f"    {pad(label, label_width-2)}  {meter(row['level_min'], row['level_max'], color)}  {clean(state)}".rstrip())
     if not peripherals:
         print(tint("  No peripheral readings available.", 90, color))
     for warning in report["warnings"]:
         print(tint(f"! {clean(warning)}", 33, color))
     print(tint("─" * columns, 90, color))
+
+
+def show_controllers(controllers, as_json, color):
+    """controller-batteries-8bitdo: one line per pad, or JSON in the headphone tools' battery shape."""
+    if as_json:
+        print(json.dumps(dict(controllers=controllers), indent=2))
+    elif not controllers:
+        print("No 8BitDo controller connected.", file=sys.stderr)
+    for row in [] if as_json else controllers:
+        mac = ":".join(row["address"][i:i+2] for i in range(0, 12, 2)).upper() if row["address"] else ""
+        where = " · ".join(part for part in (mac, row["transport"]) if part)
+        print(tint(clean(row["name"]), 1, color) + tint(f"  {clean(where)}", 90, color))
+        for part in row["batteries"]:
+            level = part["level_percent"]
+            state = {"yes": "charging", "complete": "charged", "no": "on battery"}.get(part["charging"], "")
+            print(f"  {meter(level, level, color)}  {state}")
+        if not row["batteries"]:
+            print(f"  {meter(None, None, color)}  {clean(row['detail'])}")
+    return int(not any(row["batteries"] for row in controllers))
 
 
 def collect(args):
@@ -566,6 +744,8 @@ def main():
     parser.add_argument("--color", choices=("always", "never", "auto"), default="auto")
     parser.add_argument("--no-color", dest="color", action="store_const", const="never")
     parser.add_argument("--receive", metavar="HOST", help="store a phone battery upload from JSON stdin; no network listener")
+    parser.add_argument("--controllers-8bitdo", action="store_true",
+                        help="only the batteries of 8BitDo controllers on this Mac (D-input mode)")
     parser.add_argument("--probe", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--platform", default="", help=argparse.SUPPRESS)
     parser.add_argument("--probe-budget", type=positive, default=12, help=argparse.SUPPRESS)
@@ -582,6 +762,10 @@ def main():
             print(json.dumps(probe(args.platform, args.probe_budget)))
             return 0
         color = args.color == "always" or (args.color == "auto" and sys.stdout.isatty() and "NO_COLOR" not in os.environ)
+        if args.controllers_8bitdo:
+            if platform.system() != "Darwin":
+                parser.error("--controllers-8bitdo reads IOKit and needs macOS")
+            return show_controllers(eightbitdo_controllers(), args.json, color)
         while True:
             report = collect(args)
             if args.json:

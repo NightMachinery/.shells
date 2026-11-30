@@ -54,7 +54,8 @@ offline or unsupported do not count as query failures.
   devices and generic earbud/case levels, and `ioreg` for HID batteries.
   Installed `sonyctl` and `bosectl` use the same battery JSON protocol as
   [the headphone helpers](headphones-battery.md). Only connected headsets are
-  queried, individually addressed with `--mac`.
+  queried, individually addressed with `--mac`. 8BitDo controllers are read
+  through IOKit; see [8BitDo controllers](#8bitdo-controllers).
 - Linux: `/sys/class/power_supply` and `bluetoothctl` supply available batteries
   and connected peripheral readings. No Bluetooth scan is started.
 - Android: existing Termux SSH, Termux:API, and the `termux-api` package provide
@@ -71,6 +72,28 @@ stay scoped to their host. Address randomization or different Classic/LE
 addresses can therefore prevent a cross-host merge. Conflicting percentages
 appear as a range, with every host's observation retained. Devices exposing
 neither a supported inventory entry nor a battery reading cannot be discovered.
+
+## 8BitDo controllers
+
+macOS publishes no battery level for 8BitDo pads, so `bb` reads it from the
+pad's own HID input report (layout taken from SDL's `SDL_hidapi_8bitdo.c`).
+On its own:
+
+```zsh
+controller-batteries-8bitdo          # one line per connected pad
+controller-batteries-8bitdo --json   # {"controllers":[{name, address, batteries, detail}]}
+```
+
+- Works for the Pro 3, Pro 2, SN30 Pro and SF30 Pro, over Bluetooth or USB.
+  Only the Pro 3 over Bluetooth has been checked on hardware.
+- The pad must be in **D-input** mode (the mode switch on the back). In other
+  modes it presents itself as another controller (in Switch mode, a Nintendo
+  one) whose reports carry no battery field, and it shows `?%`. When an 8BitDo
+  device is found but gives no reading, its row says why.
+- A reading of 100% shows as `charged`; below that the pad reports whether it is
+  charging.
+- The device is opened without seizing it, so a running game keeps its input.
+  A reading takes one input report, normally within a few milliseconds.
 
 ## iPhone uploads with Shortcuts
 

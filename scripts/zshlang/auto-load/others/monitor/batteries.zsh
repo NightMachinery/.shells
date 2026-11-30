@@ -13,4 +13,11 @@ Tailnet battery dashboard, with shared peripherals deduplicated by address."
     command python3 "${root}/python/batteries.py" --color="${color}" "$@"
 }
 alias bb='batteries'
+
+function controller-batteries-8bitdo {
+    : "usage: controller-batteries-8bitdo [--json]
+Battery of the 8BitDo controllers on this Mac. The pad must be in D-input mode.
+Exits 1 when no controller gives a reading."
+    batteries --controllers-8bitdo "$@"
+}
 ##
