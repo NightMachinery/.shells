@@ -101,16 +101,22 @@ function h-agent-skills-sources {
     local notes_dir="${agent_skills_notes_dir-${HOME}/notes/skills}"
     local root skill name repo_root
     local -a roots=("${agent_skills_src_dir}" "${notes_dir}" "${agent_skills_extra_roots[@]}") sources=()
+    local -A excluded_repo_dirs=()
     for repo_root in "${agent_skills_repo_roots[@]}" ; do
         test -n "${repo_root}" || continue
         #: A repo holds its skills under skills/<name>/, or is itself one
         #: skill with SKILL.md at its top; the repo directory is then the name.
-        roots+=( "${repo_root}" "${repo_root}"/*/skills(N/) )
+        excluded_repo_dirs[${repo_root}/not-linked]=1
+        roots+=( "${repo_root}" )
+        for root in "${repo_root}"/*/skills(N/) ; do
+            (( ${+excluded_repo_dirs[${root:h}]} )) || roots+=( "${root}" )
+        done
     done
     local -A seen=()
     for root in "${roots[@]}" ; do
         test -n "${root}" || continue
         for skill in "${root}"/*/SKILL.md(N) ; do
+            (( ${+excluded_repo_dirs[${skill:h}]} )) && continue
             name="${${skill:h}:t}"
             if (( ${+seen[$name]} )) ; then
                 [[ "${seen[$name]}" == "${skill}" ]] && continue

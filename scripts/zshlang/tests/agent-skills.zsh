@@ -176,9 +176,11 @@ agent-skills-prune-legacy-codex
 # repos that are one skill with SKILL.md at their top, named after the repo.
 typeset repo_root="${agent_skills_test_tmp}/standalone"
 command mkdir -p -- "${repo_root}/multi/skills/nested" "${repo_root}/single/scripts" \
-    "${repo_root}/not-a-skill"
+    "${repo_root}/not-a-skill" "${repo_root}/not-linked/skills/parked"
 command cp -- "${agent_skills_src_dir}/clean/SKILL.md" "${repo_root}/multi/skills/nested/SKILL.md"
 command cp -- "${agent_skills_src_dir}/clean/SKILL.md" "${repo_root}/single/SKILL.md"
+command cp -- "${agent_skills_src_dir}/clean/SKILL.md" "${repo_root}/not-linked/SKILL.md"
+command cp -- "${agent_skills_src_dir}/clean/SKILL.md" "${repo_root}/not-linked/skills/parked/SKILL.md"
 agent_skills_repo_roots=( "${repo_root}" )
 agent-skills-link
 for name in nested single ; do
@@ -194,6 +196,8 @@ for name in nested single ; do
 done
 [[ ! -e ${agent_skills_codex_dir}/not-a-skill && ! -e ${agent_skills_codex_dir}/multi ]] || \
     agent-skills-test-fail "repos without a top-level SKILL.md should not be linked themselves"
+[[ ! -e ${agent_skills_codex_dir}/not-linked && ! -e ${agent_skills_codex_dir}/parked ]] || \
+    agent-skills-test-fail "both skill layouts under not-linked should be omitted"
 agent_skills_repo_roots=()
 
 # The Claude seat refuses a target it does not own, exactly as Codex does above.

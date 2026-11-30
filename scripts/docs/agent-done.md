@@ -41,7 +41,9 @@ than skills. Most keep their skills in a `skills/` subdirectory, so
 are a single skill with `SKILL.md` at the repository's top, so the root itself
 is searched too, and such a skill takes the repository's directory name. These
 two layouts cover the convention, rather than each repository being wired in by
-hand --- as `agent-subagents.zsh` still does for its own path.
+hand --- as `agent-subagents.zsh` still does for its own path. Put standalone
+checkouts that should stay outside automatic discovery in
+`~/code/skills/not-linked/`. The linker skips both skill layouts in this directory.
 
 `agent_skills_extra_roots` is how a skill that cannot live in the public tree
 gets linked anyway. It is an array of roots in the same
