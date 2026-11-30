@@ -95,7 +95,12 @@ function ot-rep-test() {
     ot-rep '(demo (sin-osc 440))'
 }
 # Some examples here were forked from https://github.com/overtone/overtone/blob/master/src/overtone/examples/.
-ot_test2="$(<<EOF
+function ot-rep-test2() {
+    : "You need to have gotten the sound (def count-down (sample (freesound-path 71128))) manually in the server, as it requires authentication. This sound also leaves an infinite loop of small noises in its trail, so use ot-stop to stop it."
+    #: Built here, not at load time: zsh writes every heredoc to a temp file,
+    #: which a read-only sandbox refuses at startup.
+    local ot_test2
+    ot_test2="$(command cat <<'EOF'
     (def count-down (sample (freesound-path 71128)))
 (defsynth schroeder-reverb-countdown
   [rate 1]
@@ -133,8 +138,6 @@ ot_test2="$(<<EOF
  (schroeder-reverb-mic :rate 0.8 :dec 0.8 :del 10)
 EOF
 )"
-function ot-rep-test2() {
-    : "You need to have gotten the sound (def count-down (sample (freesound-path 71128))) manually in the server, as it requires authentication. This sound also leaves an infinite loop of small noises in its trail, so use ot-stop to stop it."
     ot-rep "$ot_test2"
 }
 function ot-play-beeps1() {

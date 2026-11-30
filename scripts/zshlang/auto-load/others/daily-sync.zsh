@@ -20,9 +20,11 @@ typeset -g daily_sync_send_behavior="${daily_sync_send_behavior:-}"
 typeset -ga h_daily_sync_ssh_opts=( -o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 )
 
 #: Sent to every machine ahead of the generated commands. Repositories are named
-#: relative to ~; NIGHTDIR is the vcsh repository rooted at ~ itself.
-typeset -g h_daily_sync_prelude
-h_daily_sync_prelude="$(command cat <<'DAILY_SYNC_PRELUDE'
+#: relative to ~; NIGHTDIR is the vcsh repository rooted at ~ itself. A function,
+#: not a variable, so the heredoc runs only when the prelude is sent: zsh writes
+#: every heredoc to a temp file, which a read-only sandbox refuses at startup.
+function h-daily-sync-prelude {
+    command cat <<'DAILY_SYNC_PRELUDE'
 emulate -R zsh
 export PS4='> '
 setopt LOCAL_OPTIONS PIPE_FAIL PRINT_EXIT_VALUE ERR_RETURN
@@ -612,7 +614,7 @@ function ds-conflict-abort {
     fi
 }
 DAILY_SYNC_PRELUDE
-)"
+}
 
 function h-daily-sync-config {
     : "Load the private configuration; see docs/daily-sync.md for its variables."
@@ -643,7 +645,7 @@ function h-daily-sync-on {
     assert-args machine @RET
     run="$(h-daily-sync-run-dir)" @RET
     {
-        ec "${h_daily_sync_prelude}"
+        h-daily-sync-prelude
         bool "${trace_p}" && ec 'setopt SOURCE_TRACE XTRACE'
         if [[ -n "${daily_sync_terminal_mode:-}" ]] ; then
             ec 'export GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true GIT_MERGE_AUTOEDIT=no'
