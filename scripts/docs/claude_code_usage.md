@@ -383,8 +383,15 @@ The OAuth access token is looked up in this order:
    `CLAUDE_CODE_OAUTH_TOKEN_DEFAULT` and `work` gives `..._WORK`,
 3. the plain `CLAUDE_CODE_OAUTH_TOKEN`, for a single-profile report only,
 4. the macOS Keychain generic password for this profile (read via
-   `security find-generic-password`),
-5. `<config dir>/.credentials.json`, then `~/.claude/.credentials.json` (Linux),
+   `security find-generic-password`) and the profile's own
+   `.credentials.json` (`<config dir>/.credentials.json`, or
+   `~/.claude/.credentials.json` for the default profile). Claude Code keeps
+   its credential in one of the two and refreshes only that copy, so the
+   other can sit expired for days: the live token with the later expiry
+   wins, the Keychain on a tie,
+5. `~/.claude/.credentials.json` for a profile with its own config dir, only
+   when its Keychain item is empty: that file is the default profile's, so it
+   never competes with this profile's own credential,
 6. our own response cache, then the profile's own usage cache — see Caching
    below.
 
@@ -524,8 +531,9 @@ session of whoever asked for the report, after a conversation that never
 happened. It has its own timeout, longer than the HTTP one, because a login
 round-trip is not an HTTP request; that one is a constant in the script, not
 a knob, since nothing sensible varies it. Nothing is attempted when the token came
-from an environment variable or a `.credentials.json` file — those are not
-the Keychain item Claude Code refreshes, so a relogin would leave what the
+from an environment variable, which is minted by hand, or from a
+`.credentials.json` file, which is chosen only when the Keychain holds
+nothing fresher; a relogin aimed at the Keychain item would leave what the
 script read exactly as it was. The outcome is not silent in either direction:
 `--json` carries a `relogin` field, `refreshed` or `failed`, and the report
 prints a line saying the same, so a report that answers from a freshly

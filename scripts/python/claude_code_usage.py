@@ -575,14 +575,23 @@ def get_token(
                 ),
             )
 
-        return keychain_info
-
+    #: Claude Code keeps its credential in the Keychain or in the profile's
+    #: .credentials.json, and refreshes only the copy it is using, so the
+    #: other copy can sit expired for days. Neither wins by kind: the live
+    #: token with the latest expiry does, the Keychain first among equals.
+    #: ~/.claude/.credentials.json is another profile's own file, so for a
+    #: profile with its own config dir it stays a last resort.
+    file_info = None
     file_creds = read_credentials_file(config_dir)
     if file_creds is not None:
         data, path = file_creds
-        info = token_info_from_oauth(data, source=f"credentials-file:{path}")
-        if info is not None:
-            return info
+        own = path == credentials_file_paths(config_dir)[0]
+        if own or keychain_info is None:
+            file_info = token_info_from_oauth(data, source=f"credentials-file:{path}")
+
+    best = best_token_info([info for info in (keychain_info, file_info) if info is not None])
+    if best is not None:
+        return best
 
     if errors:
         # Distinct from "no credential exists": say so, rather than letting a
@@ -654,10 +663,11 @@ class Relogin:
             return None
 
         if token_info.source.split(":", 1)[0] != "keychain":
-            #: A token from a variable is long-lived and minted by hand, and a
-            #: `.credentials.json` is not what a macOS Claude Code writes. In
-            #: neither case would a relogin refresh the thing we just read, so
-            #: this is skipped silently rather than reported as a failure.
+            #: A token from a variable is long-lived and minted by hand, and
+            #: one from a `.credentials.json` was chosen because the Keychain
+            #: held nothing fresher. In neither case is the Keychain copy the
+            #: thing to refresh, so this is skipped silently rather than
+            #: reported as a failure.
             return None
 
         binary = shutil.which(RELOGIN_COMMAND)
