@@ -95,6 +95,18 @@ class BatteriesTest(unittest.TestCase):
         self.assertTrue(all("--auto-connect" not in argv for argv in queries))
         self.assertEqual(len(rows), 3)
 
+    def test_empty_ioreg_output_is_no_devices_not_a_failure(self):
+        outputs = {"/usr/bin/pmset": b"50%; discharging present: true", "/usr/sbin/ioreg": b"",
+                   "/usr/sbin/system_profiler": json.dumps(inventory()).encode()}
+
+        def run(argv, **_):
+            return subprocess.CompletedProcess(argv, 0, outputs[argv[0]], b"")
+
+        reader = b.Reader()
+        with patch.object(b.subprocess, "run", run):
+            b.probe_mac(reader)
+        self.assertEqual(reader.warnings, [])
+
     def test_multipoint_one_identity_two_hosts_and_conflicting_readings(self):
         left = b.reading("Headset", 70, identity="bluetooth:000000000003", charging="no")
         right = b.reading("Other name", 80, identity="bluetooth:000000000003", charging="yes")

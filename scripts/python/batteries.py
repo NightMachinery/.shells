@@ -135,7 +135,9 @@ def mac_peripherals(bluetooth, registry, headphones):
 
 def probe_mac(reader):
     laptop = reader.get("Laptop battery", ["/usr/bin/pmset", "-g", "batt"])
-    registry = reader.get("HID batteries", ["/usr/sbin/ioreg", "-a", "-r", "-k", "BatteryPercent"], plistlib.loads)
+    # ioreg prints nothing at all, not an empty plist, when no device has the key.
+    registry = reader.get("HID batteries", ["/usr/sbin/ioreg", "-a", "-r", "-k", "BatteryPercent"],
+                          lambda data: plistlib.loads(data) if data.strip() else [])
     bluetooth = reader.get("Bluetooth inventory", ["/usr/sbin/system_profiler", "-json", "SPBluetoothDataType"], json.loads)
     if bluetooth is not None and not any(bluetooth.get("SPBluetoothDataType", [])):
         reader.warnings.append("Bluetooth inventory unavailable")
