@@ -24,6 +24,18 @@ Zsh Coding Guidelines:
   - [agfi:isI] does not identify a human either: =zsh -ic= is interactive by every flag zsh sets. [agfi:human-interactive-p] is the test for "a person is actually at the other end", and it is what gates the startup bell =bell-zsh-start=.
   - An interactive zsh =cd=​s to the last-used directory on startup ([agfi:zsh-pwd-load]), so =zsh -ic= does not stay where you called it while =zsh -c= does. When a shell genuinely must be interactive, =ZSH_PWD=MAGIC_KEEP_CURRENT= keeps the inherited directory, and =ZSH_PWD=<path>= starts it at a specific one.
 
+- Code outside functions runs on every shell start. Since =~/.zshenv= loads the whole library into every zsh, a top-level line in any =zshlang= file also runs in each =zsh -c= that an agent, a hook or a tool's configured command starts: hundreds of times a day, and often inside an agent's sandbox, which may refuse writes and network. So at load time, only define functions and assign literals or cheap parameter expansions. Never put these at top level:
+  - A heredoc. zsh writes every heredoc to a temp file; a read-only sandbox (Codex's default) refuses that, and each shell prints "can't create temp file for here document". Wrap a long one in a function that prints it ([agfi:h-daily-sync-prelude]). Write a short one as a single-quoted literal, with each embedded ='= as ='\''= (=nightUrlRegex= in =regex.zsh=).
+  - A command substitution or an external command. Each fork costs about 0.5ms on a Mac; the daily-sync prelude, loaded through =$(cat <<...)=, cost 2.6ms per shell start. Derive what you can with parameter expansion and =$(<file)=, which zsh reads without forking ([agfi:h-npm-global-root] reads npm's own config instead of running =npm root -g=).
+  - Redis, which includes [agfi:memoi-eval] and =redism=. It can be down early in a boot, and a sandboxed shell cannot reach it, so each shell prints "Could not connect to Redis".
+  - A hostname check (=isMB2=) that sends one machine around a slow or fragile path. Every other machine silently keeps the bad path; fix the path itself.
+
+  After changing load-time code, both of these must print nothing. The first makes heredocs fail the way a read-only sandbox does; the second (macOS) blocks Redis:
+#+begin_src zsh :eval never
+TMPPREFIX=/nonexistent-dir/zsh zsh -lc true
+sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "localhost:6379"))' zsh -lc true
+#+end_src
+
 - Use =gmv=, =gmkdir=, etc. when you want to use a GNU-specific feature, as the code must run on both macOS and Linux.
 
 - Some basic functions/aliases are already defined, and should be used if needed:
@@ -403,7 +415,7 @@ Keep these tools stdlib-only where you can, and pin an older =go= line in =go.mo
 
 Most functions should stay in zsh. Reach for Go only when the shell is the wrong tool: genuine concurrency, typed errors or protocol control that =curl= exit codes only approximate, non-trivial parsing or data structures, or hot paths where repeated forking dominates.
 
-- Heredocs must be used for long literal strings. E.g., when we are embedding a script.
+- Heredocs must be used for long literal strings. E.g., when we are embedding a script. Only inside a function, though: a heredoc at top level runs on every shell start and fails in a read-only sandbox (see "Code outside functions runs on every shell start" above).
 
 - Helper/internal/private functions should be named =h-...=.
 
