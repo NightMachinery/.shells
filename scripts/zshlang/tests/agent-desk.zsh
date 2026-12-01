@@ -151,6 +151,9 @@ printf "%s\n" "$*" > "$FAKE_OPENED"' > "${fixture}/bin/open"
     check desk-file "$(command tail -n 2 "${FAKE_DESK_LOG}")" "done|--title|Figures done|--report|${fixture}/report.org|"$'\nAll six figures regenerated.'
 
     function h-agent-desk-base-url-guess { return 1; }
+    #: This machine's private values for the installer must not leak in.
+    unset agent_desk_base_url agent_desk_remote_label agent_desk_ssh_hosts agent_desk_sync_mode \
+        agent_desk_sync_hub agent_desk_sync_peers agent_desk_host_listen agent_desk_host_tailnet_port
     XDG_CONFIG_HOME="${fixture}/config" agent-desk-config-install >/dev/null || exit 1
     [[ "$(<"${fixture}/config/agent-desk/config.toml")" == *"-c agent-desk-notify"* ]] || exit 1
     [[ "$(<"${fixture}/config/agent-desk/config.toml")" == *'remote_label = "Telegram"'* ]] || exit 1
@@ -163,6 +166,39 @@ printf "%s\n" "$*" > "$FAKE_OPENED"' > "${fixture}/bin/open"
         "$cfg" == *$'[ssh_hosts]\n"host-b" = "host-b.example.net"\n"host-c" = "host-c.example.net"'* ]] ||
         { print -ru2 -- "FAIL: config: ${cfg}"; exit 1; }
     unset agent_desk_ssh_hosts
+    # [sync] and [host] come from variables and flags, and only when given.
+    [[ "$(<"${fixture}/config/agent-desk/config.toml")" != *'[sync'* &&
+        "$(<"${fixture}/config/agent-desk/config.toml")" != *'[host]'* ]] ||
+        { print -ru2 -- 'FAIL: [sync] or [host] written without values'; exit 1; }
+    local agent_desk_sync_hub=host-a
+    local -A agent_desk_sync_peers=( host-a 'https://host-a.example.net/ctl/desk/' )
+    XDG_CONFIG_HOME="${fixture}/config3" agent-desk-config-install \
+        --sync-peer host-b=https://host-b.example.net:7740/ --host-tailnet-port 0 >/dev/null || exit 1
+    cfg="$(<"${fixture}/config3/agent-desk/config.toml")"
+    [[ "$cfg" == *$'\n[sync]\n'*$'\nmode = "hub"\nhub = "host-a"\n\n[sync.peers]\n"host-a" = "https://host-a.example.net/ctl/desk/"\n"host-b" = "https://host-b.example.net:7740/"\n\n[host]\ntailnet_port = 0\n'* ]] ||
+        { print -ru2 -- "FAIL: sync config: ${cfg}"; exit 1; }
+    if (( ${+commands[agent-desk]} )) ; then
+        AGENT_DESK_HOME="${fixture}/desk3" AGENT_DESK_CONFIG="${fixture}/config3/agent-desk/config.toml" \
+            AGENT_DESK_HOST=host-b command agent-desk sync status >/dev/null ||
+            { print -ru2 -- 'FAIL: agent-desk refused the sync config'; exit 1; }
+    fi
+    # What agent-desk's config loader refuses is refused before anything is written.
+    function refused {
+        XDG_CONFIG_HOME="${fixture}/refused" agent-desk-config-install "$@" 2>/dev/null &&
+            { print -ru2 -- "FAIL: installer accepted: $*"; exit 1; }
+        test -e "${fixture}/refused" && { print -ru2 -- "FAIL: installer wrote a config for: $*"; exit 1; }
+        true
+    }
+    refused --sync-mode star
+    refused --sync-hub host-z
+    refused --sync-hub ''
+    refused --sync-peer host-c=ftp://host-c.example.net/
+    refused --sync-peer host-c=https:///ctl/desk/
+    refused --host-tailnet-port 70000
+    refused --host-listen 127.0.0.1
+    unset agent_desk_sync_hub agent_desk_sync_peers
+    refused --sync-hub host-a
+    refused --sync-peer host-a=https://host-a.example.net/
     XDG_CONFIG_HOME="${fixture}/config" agent-desk-config-install 2>/dev/null && exit 1
     # A config naming a notifier is what lets agent-done skip its own card.
     AGENT_DESK_CONFIG="${fixture}/config/agent-desk/config.toml" h-agent-desk-notifies-p || exit 1

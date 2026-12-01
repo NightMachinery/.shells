@@ -31,6 +31,21 @@ installed), `--remote-label` or `agent_desk_remote_label` (default
 Telegram), and `--ssh-host HOST=TARGET` or the associative array
 `agent_desk_ssh_hosts`. Rerun it with `--force` after changing them.
 
+Given the sync peers, it writes the desk sync (agent-desk's usage guide,
+"Desk sync") as well: `[sync.peers]` from `--sync-peer HOST=URL` or the
+associative array `agent_desk_sync_peers` (each machine's desk host name and
+dashboard address), `hub` from `--sync-hub HOST` or `agent_desk_sync_hub`,
+and `mode` from `--sync-mode hub|peers` or `agent_desk_sync_mode` (default
+hub). The same values can go on every machine, since each skips its own
+entry. `--host-listen ADDRESS:PORT` or `agent_desk_host_listen`, and
+`--host-tailnet-port N` or `agent_desk_host_tailnet_port`, write `[host]` for
+`agent-desk host`; without them agent-desk's defaults apply. The installer
+refuses what agent-desk's config loader would refuse, such as a hub that is
+not one of the peers, before writing anything. Sync tokens are not
+configuration: pair two machines once with `agent-desk sync token` and
+`agent-desk sync trust HOST`, and restart the desk server after changing
+`[sync]`.
+
 ## What each command does
 
 The core decides which channels an event goes to (the user's `notify.desktop`

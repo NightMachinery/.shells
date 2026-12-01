@@ -10,20 +10,31 @@ typeset -g agent_desk_open_reuse_tab="${agent_desk_open_reuse_tab:-y}"
 
 function agent-desk-config-install {
     : "usage: agent-desk-config-install [--force] [--base-url URL] [--remote-label NAME] [--ssh-host HOST=TARGET]...
+    [--sync-mode hub|peers] [--sync-hub HOST] [--sync-peer HOST=URL]... [--host-listen ADDR] [--host-tailnet-port N]
 Writes ~/.config/agent-desk/config.toml naming the commands below, the
-dashboard's address (base_url), the away test, the remote channel's name and
-the machines whose desk is pushed to at once (ssh_hosts). Each value defaults
+dashboard's address (base_url), the away test, the remote channel's name,
+the machines whose desk is pushed to at once (ssh_hosts), the desk sync
+([sync]: each machine's desk host name and dashboard address, and the hub)
+and where \`agent-desk host' serves this desk ([host]). Each value defaults
 to a variable, so private ones can live outside this repository:
 agent_desk_base_url (else the desk app's address from html-reports' apps.py),
-agent_desk_remote_label (else Telegram) and the associative array
-agent_desk_ssh_hosts."
+agent_desk_remote_label (else Telegram), the associative array
+agent_desk_ssh_hosts, agent_desk_sync_mode (else hub), agent_desk_sync_hub,
+the associative array agent_desk_sync_peers (host name to URL),
+agent_desk_host_listen and agent_desk_host_tailnet_port. Without sync peers
+it writes no [sync], and without either host value no [host], so agent-desk's
+defaults apply. Sync tokens are not configuration: pair machines with
+\`agent-desk sync token | agent-desk sync trust HOST'."
     #: Generated, not linked: clicks run under launchd, whose PATH finds
     #: Apple's /bin/zsh, which lacks the PCRE module our startup needs (see
     #: [agfi:h-agent-done-notify]). So the file names this machine's own zsh.
     ##
     local force=n base_url="${agent_desk_base_url-}" label="${agent_desk_remote_label:-Telegram}"
-    local -A hosts=()
+    local sync_mode="${agent_desk_sync_mode-}" sync_hub="${agent_desk_sync_hub-}"
+    local listen="${agent_desk_host_listen-}" tailnet_port="${agent_desk_host_tailnet_port-}"
+    local -A hosts=() peers=()
     (( ${+agent_desk_ssh_hosts} )) && hosts=( "${(@kv)agent_desk_ssh_hosts}" )
+    (( ${+agent_desk_sync_peers} )) && peers=( "${(@kv)agent_desk_sync_peers}" )
     while (( $# )) ; do
         case "$1" in
             --force) force=y ;;
@@ -32,10 +43,28 @@ agent_desk_ssh_hosts."
             --remote-label) label="${2-}" ; shift ;;
             --remote-label=*) label="${1#*=}" ;;
             --ssh-host) [[ "${2-}" == ?*=?* ]] || { ecerr "$0: --ssh-host takes HOST=TARGET" ; return 2 } ; hosts[${2%%=*}]="${2#*=}" ; shift ;;
+            --sync-mode) sync_mode="${2-}" ; shift ;;
+            --sync-mode=*) sync_mode="${1#*=}" ;;
+            --sync-hub) sync_hub="${2-}" ; shift ;;
+            --sync-hub=*) sync_hub="${1#*=}" ;;
+            --sync-peer) [[ "${2-}" == ?*=?* ]] || { ecerr "$0: --sync-peer takes HOST=URL" ; return 2 } ; peers[${2%%=*}]="${2#*=}" ; shift ;;
+            --host-listen) listen="${2-}" ; shift ;;
+            --host-listen=*) listen="${1#*=}" ;;
+            --host-tailnet-port) tailnet_port="${2-}" ; shift ;;
+            --host-tailnet-port=*) tailnet_port="${1#*=}" ;;
             *) ecerr "$0: unknown argument: $1" ; return 2 ;;
         esac
         shift
     done
+    h-agent-desk-sync-check "${sync_mode}" "${sync_hub}" "${(@kv)peers}" || return $?
+    if [[ -n "${listen}" && ( "${listen}" == *[[:space:]/]* || "${listen}" != *:<1-65535> ) ]] ; then
+        ecerr "$0: host listen ${(qq)listen}: use ADDRESS:PORT, such as 127.0.0.1:7740"
+        return 2
+    fi
+    if [[ -n "${tailnet_port}" && ( "${tailnet_port}" != <0-65535> || "${tailnet_port}" == 0?* ) ]] ; then
+        ecerr "$0: host tailnet port ${(qq)tailnet_port}: use a port number, or 0 to publish nothing"
+        return 2
+    fi
     local dir="${XDG_CONFIG_HOME:-${HOME}/.config}/agent-desk"
     local file="${dir}/config.toml" zsh_path
     if test -e "${file}" && ! bool "${force}" ; then
@@ -57,12 +86,28 @@ agent_desk_ssh_hosts."
         "remote_label = $(h-agent-desk-toml-str "$label")"
     )
     test -n "$base_url" && lines+=( "base_url = $(h-agent-desk-toml-str "$base_url")" )
+    local h
     if (( ${#hosts} )) ; then
         lines+=( '' '[ssh_hosts]' )
-        local h
         for h in "${(@ko)hosts}" ; do
             lines+=( "$(h-agent-desk-toml-str "$h") = $(h-agent-desk-toml-str "${hosts[$h]}")" )
         done
+    fi
+    if (( ${#peers} )) ; then
+        lines+=( '' '[sync]'
+            '# Tokens are not kept here: agent-desk sync token | agent-desk sync trust HOST.'
+            "mode = $(h-agent-desk-toml-str "${sync_mode:-hub}")"
+        )
+        test -n "${sync_hub}" && lines+=( "hub = $(h-agent-desk-toml-str "${sync_hub}")" )
+        lines+=( '' '[sync.peers]' )
+        for h in "${(@ko)peers}" ; do
+            lines+=( "$(h-agent-desk-toml-str "$h") = $(h-agent-desk-toml-str "${peers[$h]}")" )
+        done
+    fi
+    if [[ -n "${listen}${tailnet_port}" ]] ; then
+        lines+=( '' '[host]' )
+        test -n "${listen}" && lines+=( "listen = $(h-agent-desk-toml-str "${listen}")" )
+        test -n "${tailnet_port}" && lines+=( "tailnet_port = ${tailnet_port}" )
     fi
     lines+=( '' '[tasks]'
         "launch_command = $(h-agent-desk-toml-str "$z agent-desk-task-launch")"
@@ -151,6 +196,44 @@ function h-agent-desk-toml-str {
     s="${s//\\/\\\\}"
     s="${s//\"/\\\"}"
     ec "\"${s}\""
+}
+
+function h-agent-desk-sync-check {
+    : "usage: h-agent-desk-sync-check MODE HUB [HOST URL]...
+Refuses the [sync] settings agent-desk's config loader refuses (Sync.check in
+its internal/config), and a mode or hub without peers, which would leave sync
+silently off."
+    local mode="$1" hub="$2" h u me=agent-desk-config-install
+    shift 2
+    local -A peers=( "$@" )
+    if [[ -n "${mode}" && "${mode}" != (hub|peers) ]] ; then
+        ecerr "${me}: sync mode ${(qq)mode}: use hub or peers"
+        return 2
+    fi
+    if (( ! ${#peers} )) ; then
+        [[ -z "${mode}${hub}" ]] && return 0
+        ecerr "${me}: sync needs the peers: --sync-peer HOST=URL, or agent_desk_sync_peers"
+        return 2
+    fi
+    for h u in "${(@kv)peers}" ; do
+        if [[ "${h}" == *[[:space:][:cntrl:]]* ]] ; then
+            ecerr "${me}: sync peer ${(qq)h}: not a host name"
+            return 2
+        fi
+        if [[ "${u}" == *[[:space:][:cntrl:]]* || "${u}" != http(|s)://[^/?#]* ]] ; then
+            ecerr "${me}: sync peer ${h} = ${(qq)u}: not an http(s) address"
+            return 2
+        fi
+    done
+    [[ "${mode}" == peers ]] && return 0
+    if [[ -z "${hub}" ]] ; then
+        ecerr "${me}: sync mode hub needs the hub, one of the peers (--sync-hub HOST), or --sync-mode peers"
+        return 2
+    fi
+    if (( ! ${+peers[${hub}]} )) ; then
+        ecerr "${me}: sync hub ${(qq)hub} is not one of the peers (${(j:, :)${(@ko)peers}})"
+        return 2
+    fi
 }
 
 function h-agent-desk-base-url-guess {
