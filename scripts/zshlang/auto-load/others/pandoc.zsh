@@ -139,6 +139,7 @@ function org2md {
         perl -lpe 's/\\([][@])/$1/g' |
         perl -lpe 's/\[{1,2}jalali:([^][]+)\]{1,2}/$1/g' |
         perl -lpe "s/\\\\('|\")/\$1/g" |
+        perl -CS -lpe 's/^(\s*)\x{200B}/$1/' | #: org's line-start escape; markdown escapes with `\` instead
         cat-copy-if-tty
 }
 
@@ -247,8 +248,14 @@ function html2md-v1 {
 # @opts-setprefix html2md html2org
 
 function html2md-v2 {
-    html2org | org2md
     #: This strips a lot of useless metadata compared to =html2md=.
+    #: The org stage writes each source line break (`<br>`, as in copied
+    #: Telegram messages) as its own line; `--wrap=preserve` keeps those
+    #: lines in the markdown instead of joining them with spaces.
+    html2org | {
+        local pandoc_opts=(--wrap=preserve)
+        org2md
+    }
 }
 
 function html2md-strict {
