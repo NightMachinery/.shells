@@ -13,8 +13,10 @@ browser. See [Omni configuration and magics](brave-shortcuts.md).
 - Cmd+Shift+/ opens native tab search where exposed; Safari uses Tab Overview,
   Firefox uses the native tab-list button. Missing native controls report an
   error; Omni remains available. Arc/Dia depend on their native menu/toolbar UI.
-- Cmd+N/Cmd+M cycle older/newer tabs by recency. Brave retains its native
-  controller. Others learn selections from Accessibility notifications and keep
+- Cmd+N/Cmd+M cycle older/newer tabs by recency. Brave handles the first
+  key-down immediately through its native Ctrl+Tab shortcut. Opposite
+  steps still pending within that Cmd hold cancel. Other browsers learn
+  selections from Accessibility notifications and keep
   a frozen cycle until Cmd is released. Their MRU is in memory for this HS run;
   tabs not yet observed fall back to strip order. Cycles stay within one window.
 - Cmd+Up/Down move through the tab strip; Cmd+Left/Right use native page history.

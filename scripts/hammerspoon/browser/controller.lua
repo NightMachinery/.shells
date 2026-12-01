@@ -1,6 +1,6 @@
 -- Per-browser controller, sharing chooser and submission behavior.
 return function(browser)
-local M={version="2.0.0",browser=browser,hotkeys={}}
+local M={version="2.1.0",browser=browser,hotkeys={}}
 local bundleID = browser.bundleID
 local log = hs.logger.new("browser-shortcuts", "warning")
 
@@ -102,30 +102,14 @@ local function findTabSearch(win)
     end
 end
 
--- Brave owns the MRU list. Its controller commits on Ctrl release, whereas
--- these bindings use Cmd. Preserve all physical flags and never release a
--- physically held Ctrl key.
+local nativeCycle=browser.nativeMRU and dofile(nightdir .. "/hammerspoon/browser/brave-native-cycle.lua")(braveInFront)
 function M.finishRecency()
-    if M.tabRecency then M.tabRecency.finish();return end
-    if not M.cycling then return end
-    local flags = hs.eventtap.checkKeyboardModifiers()
-    if flags.ctrl then return end
-    M.cycling = false
-    if braveInFront() then
-        hs.eventtap.event.newKeyEvent("ctrl", false):setFlags(flags):post()
-    end
+    if nativeCycle then nativeCycle.finish() else M.tabRecency.finish() end
 end
 
 function M.recency(direction)
-    if M.tabRecency then return M.tabRecency.cycle(direction) end
-    local app = braveInFront()
-    if not app then return false end
-    local title = direction == -1 and "Select Previous Tab" or "Select Next Tab"
-    if not app:selectMenuItem({"Tab", title}) then return unavailable(title .. " menu action unavailable") end
-    M.cycling = true
-    M.lastError = nil
-    if not hs.eventtap.checkKeyboardModifiers().cmd then M.finishRecency() end
-    return true
+    if nativeCycle then return nativeCycle.press(direction) end
+    return M.tabRecency.cycle(direction)
 end
 
 function M.newTab()
@@ -197,7 +181,7 @@ function M.sync()
         if active and M.tabRecency then M.tabRecency.watch() end
         if not active and M.tabRecency then M.tabRecency.finish() end
     end
-    if not active then M.cycling = false end
+    if not active and nativeCycle then nativeCycle.cancel() end
     for _, binding in ipairs(M.hotkeys) do
         if active then
             if not binding:enable() then unavailable("could not register a browser hotkey") end
@@ -209,6 +193,7 @@ end
 
 function M.stop()
     M.finishRecency()
+    if nativeCycle then nativeCycle.cancel() end
     if M.flags then M.flags:stop() end
     if M.tabRecency then M.tabRecency.stop() end
     if M.transport then M.transport.stop() end
@@ -288,8 +273,8 @@ M.hotkeys = {
     hs.hotkey.new({"cmd"}, "b", function() schedule(function() M.finishRecency(); M.bitwarden.open() end) end),
     hs.hotkey.new({"cmd", "fn"}, "left", function() schedule(function() M.history(-1) end) end),
     hs.hotkey.new({"cmd", "fn"}, "right", function() schedule(function() M.history(1) end) end),
-    hs.hotkey.new({"cmd"}, "n", function() schedule(function() M.recency(1) end) end),
-    hs.hotkey.new({"cmd"}, "m", function() schedule(function() M.recency(-1) end) end),
+    hs.hotkey.new({"cmd"}, "n", function() M.recency(1) end),
+    hs.hotkey.new({"cmd"}, "m", function() M.recency(-1) end),
     hs.hotkey.new({"cmd", "fn"}, "up", function() schedule(function() M.finishRecency(); M.tabs.step(-1) end) end),
     hs.hotkey.new({"cmd", "fn"}, "down", function() schedule(function() M.finishRecency(); M.tabs.step(1) end) end),
     hs.hotkey.new({"cmd"}, "/", function() schedule(M.newTab) end),
@@ -302,7 +287,10 @@ for _,variant in ipairs(variants) do
     end)
 end
 M.flags = hs.eventtap.new({hs.eventtap.event.types.flagsChanged}, function(event)
-    if not event:getFlags().cmd then M.finishRecency() end
+    -- Other modifier events (including our posted Ctrl release) can carry
+    -- flags without Cmd. Only a left/right Command transition ends a hold.
+    local key=event:getKeyCode()
+    if (key==54 or key==55) and not event:getFlags().cmd then M.finishRecency() end
     return false
 end):start()
 M.sync()

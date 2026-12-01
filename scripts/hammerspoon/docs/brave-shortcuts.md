@@ -62,16 +62,19 @@ email addresses, different accounts, malformed parameters and lookalike origins.
 ## Tab navigation
 
 Enable **Cycle through the most recently used tabs with Ctrl-Tab** in
-`brave://settings/braveContent`. Cmd+N calls Tab > Select Next Tab (older in
-recency); Cmd+M calls Select Previous Tab (newer). Brave owns the actual MRU
-history, including visits before Hammerspoon loaded. Hold Cmd to traverse the
-list; release it to commit. Separate Cmd+N presses toggle the last two tabs.
+`brave://settings/braveContent`. Cmd+N sends Ctrl+Tab (older in recency) and
+Cmd+M sends Ctrl+Shift+Tab (newer). Brave owns the MRU history, including
+visits before Hammerspoon loaded. The first key-down starts the switch.
+Opposite steps still pending within the same Cmd hold cancel each other.
+Releasing Cmd ends that cycle. Separate Cmd+N presses toggle the last two tabs.
 These bindings replace New Window and Minimize while Brave is frontmost.
 
-Brave ends its MRU cycle on Ctrl release. A small adapter posts only that
-modifier-release event when Cmd is released, preserving physical flags and
-never releasing a physically held Ctrl. Switching apps also ends Brave's cycle.
-Turning the browser's recency setting off makes these native menu commands
+Brave ends its MRU cycle on Ctrl release. Hammerspoon sends Tab down/up with
+Ctrl flags, then a single Ctrl release after the physical Cmd release and any
+remaining steps. It keeps concurrent gestures separate, preserves a physically
+held Ctrl, and cancels pending switches on loss of browser focus. Brave can
+also end its native cycle on a mouse press or a change to the set of tabs.
+Turning the browser's recency setting off makes these native shortcuts
 follow tab-strip order instead.
 
 Cmd+Up/Down select native tab indices directly, wrapping at each end, so their

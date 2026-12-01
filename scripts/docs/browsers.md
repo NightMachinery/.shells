@@ -11,6 +11,8 @@ macOS only. The code is `zshlang/auto-load/others/browsers/chrome, gen.zsh`.
 
 For interactive tab, bookmark and history search, press **Cmd+.** in Brave.
 It searches the last tab list from this browser session while Brave refreshes it.
+Hold Cmd and tap N or M to move through tabs by recency. Each tap starts a
+switch as soon as possible. Reversing can cancel steps still waiting to run.
 See the [Hammerspoon browser shortcuts](../hammerspoon/docs/browser-shortcuts.md).
 
 ## The generic layer
