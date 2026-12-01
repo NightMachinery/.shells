@@ -30,7 +30,7 @@ Zsh Coding Guidelines:
   - Redis, which includes [agfi:memoi-eval] and =redism=. It can be down early in a boot, and a sandboxed shell cannot reach it, so each shell prints "Could not connect to Redis".
   - A hostname check (=isMB2=) that sends one machine around a slow or fragile path. Every other machine silently keeps the bad path; fix the path itself.
 
-  After changing load-time code, both of these must print nothing. The first makes heredocs fail the way a read-only sandbox does; the second (macOS) blocks Redis:
+  After changing load-time code, run =zsh -f zshlang/tests/load-time.zsh=. It runs the two shell starts below, which must print nothing, and fails with what they printed. The first makes heredocs fail the way a read-only sandbox does; the second (macOS; skipped elsewhere) blocks Redis:
 #+begin_src zsh :eval never
 TMPPREFIX=/nonexistent-dir/zsh zsh -lc true
 sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "localhost:6379"))' zsh -lc true
