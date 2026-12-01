@@ -713,6 +713,18 @@ end
 --     return result
 -- end
 
+-- A backtick fence that `s` cannot close early: one backtick longer than the
+-- longest backtick run inside it, and at least three. CommonMark closes a
+-- fenced block at the first line holding a fence at least as long as the
+-- opener, so text that already contains ``` needs ```` and so on.
+function markdownFenceFor(s)
+    local longest = 0
+    for run in s:gmatch("`+") do
+        if #run > longest then longest = #run end
+    end
+    return string.rep("`", math.max(3, longest + 1))
+end
+
 function pasteBlockified()
     -- Get the clipboard content
     local clipboardContent = hs.pasteboard.getContents()
@@ -730,7 +742,8 @@ function pasteBlockified()
     if true or clipboardContent:match("\n") then
         -- Multiple lines
         -- Update: I have made this codepath be taken even for single line inputs, as that behavior is more often wanted.
-        markdownContent = "```\n" .. clipboardContent .. "\n```\n"
+        local fence = markdownFenceFor(clipboardContent)
+        markdownContent = fence .. "\n" .. clipboardContent .. "\n" .. fence .. "\n"
     else
         -- Single line
         clipboardContent = string.gsub(clipboardContent, "^%s*", "")
