@@ -727,14 +727,14 @@ end
 
 function pasteBlockified()
     -- Get the clipboard content
-    local clipboardContent = hs.pasteboard.getContents()
-    if clipboardContent then
-        -- Remove trailing whitespace
-        clipboardContent = string.gsub(clipboardContent, "%s*$", "")
+    local originalClipboard = hs.pasteboard.getContents()
+    if not originalClipboard then return end
 
-        if active_app_re_p("emacs|kitty", "insensitive") then
-            clipboardContent = escapeTripleQuotes(clipboardContent)
-        end
+    -- Remove trailing whitespace
+    local clipboardContent = string.gsub(originalClipboard, "%s*$", "")
+
+    if active_app_re_p("emacs|kitty", "insensitive") then
+        clipboardContent = escapeTripleQuotes(clipboardContent)
     end
 
     -- Check if the clipboard content contains multiple lines.
@@ -761,8 +761,8 @@ function pasteBlockified()
     -- Trigger a "paste" event
     doPaste()
 
-    -- Set the original clipboard content back to clipboard after some delay (in seconds)
-    hs.timer.doAfter(0.2, function() hs.pasteboard.setContents(clipboardContent) end)
+    -- Restore what the user copied, untrimmed and unescaped, after some delay (in seconds)
+    hs.timer.doAfter(0.2, function() hs.pasteboard.setContents(originalClipboard) end)
 end
 
 hyper_bind_v1(",", pasteBlockified)
