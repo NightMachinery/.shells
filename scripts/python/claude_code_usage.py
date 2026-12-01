@@ -260,14 +260,15 @@ def profile_config_path(config_dir: str | None) -> Path:
     return DEFAULT_PROFILE_CONFIG
 
 
-def credentials_file_paths(config_dir: str | None) -> list[Path]:
-    paths: list[Path] = []
+def credentials_file_path(config_dir: str | None) -> Path:
+    #: Claude Code reads its credentials file from the profile's config dir
+    #: only (CLAUDE_CONFIG_DIR, else ~/.claude), so a profile with its own dir
+    #: never looks at ~/.claude/.credentials.json: that is the default
+    #: account's token, and reading it would report that account as this one.
     if config_dir:
-        paths.append(Path(os.path.expanduser(config_dir)) / ".credentials.json")
-    if CREDENTIALS_FILE not in paths:
-        paths.append(CREDENTIALS_FILE)
+        return Path(os.path.expanduser(config_dir)) / ".credentials.json"
 
-    return paths
+    return CREDENTIALS_FILE
 
 
 def read_json_file(path: Path) -> dict | None:
@@ -443,12 +444,12 @@ def best_token_info(infos: list[TokenInfo]) -> TokenInfo | None:
 
 
 def read_credentials_file(config_dir: str | None = None) -> tuple[dict, Path] | None:
-    for path in credentials_file_paths(config_dir):
-        data = read_json_file(path)
-        if data is not None:
-            return data, path
+    path = credentials_file_path(config_dir)
+    data = read_json_file(path)
+    if data is None:
+        return None
 
-    return None
+    return data, path
 
 
 def token_info_from_oauth(data: dict, *, source: str) -> TokenInfo | None:
@@ -579,15 +580,11 @@ def get_token(
     #: .credentials.json, and refreshes only the copy it is using, so the
     #: other copy can sit expired for days. Neither wins by kind: the live
     #: token with the latest expiry does, the Keychain first among equals.
-    #: ~/.claude/.credentials.json is another profile's own file, so for a
-    #: profile with its own config dir it stays a last resort.
     file_info = None
     file_creds = read_credentials_file(config_dir)
     if file_creds is not None:
         data, path = file_creds
-        own = path == credentials_file_paths(config_dir)[0]
-        if own or keychain_info is None:
-            file_info = token_info_from_oauth(data, source=f"credentials-file:{path}")
+        file_info = token_info_from_oauth(data, source=f"credentials-file:{path}")
 
     best = best_token_info([info for info in (keychain_info, file_info) if info is not None])
     if best is not None:
@@ -602,7 +599,7 @@ def get_token(
             + "; ".join(errors)
         )
 
-    tried = ", ".join(str(path) for path in credentials_file_paths(config_dir))
+    tried = str(credentials_file_path(config_dir))
     raise UsageError(
         f"no OAuth token found (tried {', '.join(env_names)}, "
         f"Keychain item {service!r} {describe_accounts(accounts)}, and {tried}); "

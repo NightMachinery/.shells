@@ -66,10 +66,10 @@ class TokenSourceTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps({"claudeAiOauth": {
                     "accessToken": f"file-{where}", "expiresAt": (now + expires_in_s) * 1000}}))
-            keychain = TokenInfo(token="keychain", source="keychain:someone",
-                                 expires_at_s=now + keychain_in_s)
+            keychain = [] if keychain_in_s is None else [TokenInfo(
+                token="keychain", source="keychain:someone", expires_at_s=now + keychain_in_s)]
             with mock.patch.object(claude_code_usage, "CREDENTIALS_FILE", shared), \
-                 mock.patch.object(claude_code_usage, "keychain_token_infos", return_value=([keychain], [])), \
+                 mock.patch.object(claude_code_usage, "keychain_token_infos", return_value=(keychain, [])), \
                  mock.patch.object(claude_code_usage, "keychain_account_candidates", return_value=["someone"]):
                 return claude_code_usage.get_token(
                     timeout=1, profile_label="token-source-test", allow_global_env=False,
@@ -91,6 +91,8 @@ class TokenSourceTest(unittest.TestCase):
     def test_profile_with_own_dir_never_takes_the_shared_file(self):
         #: The shared file is the default profile's: never mix accounts.
         self.assertEqual(self.choose(-3600, {"shared": 7200}), "keychain")
+        with self.assertRaises(claude_code_usage.UsageError):
+            self.choose(None, {"shared": 7200})
 
 
 if __name__ == "__main__":

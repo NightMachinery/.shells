@@ -388,11 +388,11 @@ The OAuth access token is looked up in this order:
    `~/.claude/.credentials.json` for the default profile). Claude Code keeps
    its credential in one of the two and refreshes only that copy, so the
    other can sit expired for days: the live token with the later expiry
-   wins, the Keychain on a tie,
-5. `~/.claude/.credentials.json` for a profile with its own config dir, only
-   when its Keychain item is empty: that file is the default profile's, so it
-   never competes with this profile's own credential,
-6. our own response cache, then the profile's own usage cache — see Caching
+   wins, the Keychain on a tie. A profile with its own config dir never reads
+   `~/.claude/.credentials.json`, as Claude Code itself never does: that file
+   holds the default account's token, and its quota would be reported under
+   the wrong profile,
+5. our own response cache, then the profile's own usage cache — see Caching
    below.
 
 The bare `CLAUDE_CODE_OAUTH_TOKEN` is deliberately **ignored under `--all`**,
