@@ -1204,3 +1204,35 @@ and remote PASEO_HOST targets are refused. See docs/paseo-transcript-delete.md.'
         command rm -rf -- "${tmp}"
     }
 }
+
+##
+#: Provider logins through the daemon. Needs \`paseo provider login', which
+#: the YPaseo fork adds; see "Provider logins" in =docs/paseo.md=.
+##
+function paseo-auth-login {
+    : "usage: paseo-auth-login <provider> [ssh-host]"
+    : "Log a provider in through the Paseo daemon on this Mac, or on ssh-host."
+    #: The daemon runs the provider's login in its own macOS session, where the
+    #: login keychain is open. A \`claude auth login' run over SSH cannot reach
+    #: that keychain, so it saves a file login the daemon's agents never read.
+    (( $# >= 1 && $# <= 2 )) || { ecerr "$0: expected a provider and an optional ssh host"; return 64; }
+    local provider="$1" host="${2:-}"
+    [[ "${provider}" =~ '^[a-z0-9-]+$' ]] || { ecerr "$0: not a provider id: ${provider}"; return 64; }
+    if [[ -z "${host}" ]] ; then
+        command paseo provider login "${provider}"
+    else
+        #: The remote CLI talks to its own daemon with the local credential; the
+        #: tailnet endpoint would need the daemon password.
+        command ssh -t "${host}" "zsh -lc 'command paseo provider login ${provider}'"
+    fi
+}
+
+function paseo-auth-login-claude-m {
+    : "usage: paseo-auth-login-claude-m [ssh-host]"
+    paseo-auth-login claude "$@"
+}
+
+function paseo-auth-login-codex-m {
+    : "usage: paseo-auth-login-codex-m [ssh-host]"
+    paseo-auth-login codex "$@"
+}

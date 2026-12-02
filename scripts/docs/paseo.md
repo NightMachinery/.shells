@@ -369,6 +369,28 @@ The original transcript always stays where it was. Resuming it natively after
 the move works, but forks the conversation: Paseo continues the copy in the
 target account.
 
+## Provider logins
+
+When a provider's login on a host expires (Claude: "Failed to authenticate: this login reached
+its time limit"), log it in again **through that host's daemon**:
+
+```zsh
+paseo-auth-login-claude-m            # this Mac
+paseo-auth-login-claude-m other-mac  # another Mac, over SSH
+paseo-auth-login-codex-m other-mac
+paseo-auth-login <provider-id> [ssh-host]
+```
+
+Each runs `paseo provider login <provider>` on the host (a YPaseo fork command): the daemon starts
+the provider's own login, prints the sign-in link, and reads the code you paste. The app offers
+the same as a **Log in** button on the error.
+
+Why not `claude auth login` over SSH: on macOS the login keychain is locked outside the desktop
+session, so a login over SSH lands in `~/.claude/.credentials.json`. The daemon's agents run in
+the desktop session, where Claude reads the keychain first, so they keep the expired login while
+`claude auth status` over SSH says you are logged in. A terminal opened in the Paseo app on that
+host also works, since the daemon's terminals share its session.
+
 ## Large sessions
 
 To load a Claude session, Paseo 0.10 reads these files, each whole into memory
