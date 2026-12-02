@@ -696,6 +696,13 @@ local function kittyRCVersion()
     return version
 end
 
+local kRCWaitSeconds = 2
+local kRCConnectedWaitSeconds = 8
+-- A show still running after this long puts up "waking kitty…", so a slow
+-- press is not taken for a lost one and pressed again.
+local kShowSlowNoticeSeconds = 0.4
+local kShowSlowNoticeID = "kitty-panel-waking"
+
 -- One remote-control call: cb(true, data) or cb(false, err), exactly once.
 -- `data' is the reply's `data' field (a JSON string for ls), possibly nil.
 -- `trace', when given, is called with "conn" once connected and "reply" when
@@ -726,12 +733,26 @@ local function kittyRC(path, cmd, payload, cb, trace)
     sockKey = hsPin(sock)
 
     -- hs.socket reports a failed connect only in its own log, so a call that
-    -- never answers is caught here.
-    timer = hsAfter(2, function() finish(false, cmd .. ": no reply within 2 s") end)
+    -- never answers is caught here. A kitty that accepted the connection but
+    -- has not answered is usually being paged back in from swap after a long
+    -- hidden stretch (seen at 2.2 s, 2026-12-02), not broken: it gets
+    -- kRCConnectedWaitSeconds in all. Giving up at 2 s sent the show down
+    -- the slow path, whose `kitten' processes had to be paged in too and
+    -- talked to the same thawing kitty, so one press took 9 s.
+    local connected = false
+    timer = hsAfter(kRCWaitSeconds, function()
+        if not connected then return finish(false, cmd .. ": no reply within " .. kRCWaitSeconds .. " s") end
+        print(string.format("kittyPanel: %s: connected but no reply in %d s; waiting up to %d s",
+                            cmd, kRCWaitSeconds, kRCConnectedWaitSeconds))
+        timer = hsAfter(kRCConnectedWaitSeconds - kRCWaitSeconds, function()
+            finish(false, cmd .. ": no reply within " .. kRCConnectedWaitSeconds .. " s")
+        end)
+    end)
 
     sock:connect(path, function()
         local s = hsPinned(sockKey)
         if not s then return end
+        connected = true
         if trace then trace("conn") end
         s:write(frame)
         s:read("\27\\")
@@ -811,10 +832,19 @@ function kittyPanelShow(label, opts)
         end
     end)
 
+    local noticeShown = false
+    local notice = hsAfter(kShowSlowNoticeSeconds, function()
+        if kittyPanelShowBusy ~= token then return end
+        noticeShown = true
+        alert_gateway("waking kitty…", { id = kShowSlowNoticeID, seconds = 10 })
+    end)
+
     local function done(err)
         if kittyPanelShowBusy ~= token then return end
         kittyPanelShowBusy = nil
         kittyPanelPinnedScreen = nil
+        hsCancel(notice)
+        if noticeShown then pcall(alert_gateway_dismiss, kShowSlowNoticeID) end
         -- The tail lets the activations this show caused arrive first.
         kittyPanelShowingUntil = hs.timer.secondsSinceEpoch() + kShowGuardTailSeconds
         hsCancel(watchdog)

@@ -2065,6 +2065,14 @@ and nothing needs the garden or zsh. There are two paths:
   every press. The protocol version sent is the installed kitty's own (kitty
   refuses a newer client), cached per kitty process, because reading it
   from the bundle takes 7 ms.
+  A fast-path call waits 2 s for a reply, or 8 s once kitty has accepted
+  the connection: a kitty that has sat hidden for a while is largely
+  swapped out, and its first reply can take seconds (2.2 s seen on
+  2026-12-02, with swap nearly full). Falling back at 2 s made that press
+  take 9 s, because the slow path's `kitten` processes had to be paged in
+  too. A show still running after 0.4 s puts up a "waking kitty…" alert.
+  Why kitty gets swapped out, and what else helps, is in the notes under
+  `~/notes/public/subjects/tools/CLI/terminal emulators/Kitty/hotkey window/performance.org`.
 - The **slow path** handles everything else: no kitty, no panel yet, stray
   tabs to fold in, or any fast-path error. It uses only kitty's documented
   `ls` output, so it keeps working even if a kitty update breaks the
