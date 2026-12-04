@@ -29,12 +29,18 @@ lilf.ir {
 }
 
 files.lilf.ir, http://:8080 {
-  basicauth /private/* scrypt {
-	Alice {env.GARDEN_HASHED0} {env.GARDEN_SALT0_B64}
-  }
-  basicauth /static/notes/* bcrypt {
-	Bunny {env.BUNNY_HASHED}
-  }
+  #: @disabled/2026-12-04 The password-protected paths answer 403 until their
+  #: passwords are recreated as bcrypt hashes: Caddy 2.8 dropped scrypt. To
+  #: restore one, make its hash with `caddy hash-password`, write the block as
+  #: `basic_auth <path> { <user> <hash> }`, and drop its path from the matcher.
+  # basicauth /private/* scrypt {
+  # 	Alice {env.GARDEN_HASHED0} {env.GARDEN_SALT0_B64}
+  # }
+  # basicauth /static/notes/* bcrypt {
+  # 	Bunny {env.BUNNY_HASHED}
+  # }
+  @auth_disabled path /private /private/* /static/notes /static/notes/*
+  respond @auth_disabled "Disabled until its password is recreated." 403
   encode zstd gzip
   file_server browse {
     hide *..hidden..*
@@ -73,9 +79,15 @@ llm.lilf.ir {
 
 https://garden.lilf.ir {
 #  @protected /api/*
-  basicauth /api/* scrypt {
-	Alice {env.GARDEN_HASHED0} {env.GARDEN_SALT0_B64}
-  }
+  #: @disabled/2026-12-04 /api/* answers 403 until its password is recreated as
+  #: a bcrypt hash (see files.lilf.ir above). The /api routes below stay
+  #: commented out for as long as no auth guards them. Restore the auth block
+  #: and the routes together, never the routes alone.
+  # basicauth /api/* scrypt {
+  # 	Alice {env.GARDEN_HASHED0} {env.GARDEN_SALT0_B64}
+  # }
+  @api_disabled path /api /api/*
+  respond @api_disabled "Disabled until its password is recreated." 403
   encode zstd gzip
 
   # file servers are a bit troublesome: https://caddy.community/t/cant-get-browseable-file-server-with-request-matcher-to-work-caddyfile/8055
@@ -97,18 +109,18 @@ https://garden.lilf.ir {
   # prefix /api/webdav/scripts
   # }
   ##
-  respond /api/hi/ "Hello Darkness My Old Friend!"
+  # respond /api/hi/ "Hello Darkness My Old Friend!"
   #reverse_proxy /api/v1/* localhost:7230
-  route /api/v1/* {
-	uri strip_prefix /api/v1
-	#: The garden requires an API key on every request. Remote callers never hold
-	#: it; they authenticate with the basicauth above, and we vouch for them by
-	#: injecting this host's key here. `header_up` overwrites any key the client
-	#: sent, so a caller cannot smuggle one past basicauth.
-	reverse_proxy localhost:7230 {
-		header_up X-API-Key {env.GARDEN_KEY}
-	}
-  }
+  # route /api/v1/* {
+  # 	uri strip_prefix /api/v1
+  # 	#: The garden requires an API key on every request. Remote callers never hold
+  # 	#: it; they authenticate with the basicauth above, and we vouch for them by
+  # 	#: injecting this host's key here. `header_up` overwrites any key the client
+  # 	#: sent, so a caller cannot smuggle one past basicauth.
+  # 	reverse_proxy localhost:7230 {
+  # 		header_up X-API-Key {env.GARDEN_KEY}
+  # 	}
+  # }
 
   # route /* {
   # this breaks the webdav directives, possibly because of wrong ordering
