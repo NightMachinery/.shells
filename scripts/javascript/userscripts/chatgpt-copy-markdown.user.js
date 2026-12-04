@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT: copy message as clean Markdown
 // @namespace    https://github.com/NightMachinery
-// @version      1.1.0
+// @version      1.2.0
 // @description  Copy a ChatGPT message as Markdown with its LaTeX intact, by reading data-math-source instead of the mangled copy path.
 // @author       NightMachinery
 // @match        https://chatgpt.com/*
@@ -71,12 +71,13 @@
   };
 
   const SELECTORS = {
-    message: 'div[data-message-id]',
-    assistantMessage: 'div[data-message-author-role="assistant"]',
-    roleAttribute: 'data-message-author-role',
-    // `.markdown` is the rendered message body. Scoping to it excludes
-    // reasoning panels, source drawers, and the action bar.
-    body: ':scope .markdown, :scope .whitespace-pre-wrap',
+    turn: '[data-virtualized-turn], section[data-turn]',
+    legacyTurnRole: 'data-turn',
+    message: '[data-chatgpt-assistant-response], [data-accepted-prompt-id], [data-message-id]',
+    assistantMessage: '[data-chatgpt-assistant-response], [data-message-author-role="assistant"]',
+    userMessage: '[data-accepted-prompt-id]',
+    assistantBody: '[data-response-body]',
+    legacyBody: '.markdown, .whitespace-pre-wrap',
     // Verified against the live DOM (2026-08): ChatGPT renders KaTeX in
     // HTML-only mode. There is no `.katex-mathml`, no <math>, and no
     // <annotation encoding="application/x-tex"> anywhere on the page -- the
@@ -89,17 +90,14 @@
     mathSourceAttribute: 'data-math-source',
     mathAnnotation: 'annotation[encoding="application/x-tex"]',
     mathDisplayWrapper: '.katex-display',
-    codeLanguageHeader: 'div > div:first-child',
+    codeBlock: '[data-code-block]',
+    codeLanguageHeader: ':scope > [data-markdown-copy] > div:first-of-type',
+    legacyCodeLanguageHeader: 'div > div:first-child',
     citation: '[data-testid="webpage-citation-pill"], [data-testid*="citation"], [data-mdx-inline-links]',
     citationLinksAttribute: 'data-mdx-inline-links',
-    streaming: '[data-testid="stop-button"]',
-    // Each turn is a <section data-turn="user|assistant"> holding both the
-    // message and its action bar. The bar is the copy button's parent; its
-    // buttons are direct children.
-    turn: 'section[data-turn]',
-    assistantTurn: 'section[data-turn="assistant"]',
-    turnRoleAttribute: 'data-turn',
-    copyButton: 'button[data-testid="copy-turn-action-button"]',
+    streaming: '[data-testid="stop-button"], button[aria-label="Stop generating"]',
+    actionBar: '.turn-action-controls',
+    copyButton: 'button[data-testid="copy-turn-action-button"], button[aria-label="Copy"]',
   };
 
   // Marks our injected controls so a re-render does not stack duplicates.
@@ -280,7 +278,8 @@
       }
     }
 
-    for (const anchor of node.querySelectorAll('a[href]')) {
+    const anchors = node.matches('a[href]') ? [node] : node.querySelectorAll('a[href]');
+    for (const anchor of anchors) {
       push(anchor.getAttribute('href'), anchor.textContent);
     }
 
@@ -309,6 +308,7 @@
       emDelimiter: '*',
       strongDelimiter: '**',
       linkStyle: 'inlined',
+      preformattedCode: true,
     });
 
     if (typeof turndownPluginGfm !== 'undefined' && turndownPluginGfm.gfm) {
@@ -354,28 +354,25 @@
 
     // Code blocks.
     //
-    // ChatGPT's <pre> carries a header bar with the language name and the
-    // Copy/Edit buttons. Turndown's default pre>code handling would serialize
-    // that chrome into the fence, so take the <code> text explicitly.
+    // The current wrapper has a separate header and may have no <pre>.
+    // Read the code and language independently of the copy/edit controls.
     service.addRule('chatgptCodeBlock', {
-      filter: (node) => node.nodeName === 'PRE',
+      filter: (node) => node.nodeName === 'PRE' || node.matches(SELECTORS.codeBlock),
       replacement: (_content, node) => {
         const codeNode = node.querySelector('code');
         const code = trimTrailingNewline(
           (codeNode ? codeNode.textContent : node.textContent) || ''
         );
 
-        let language = '';
-        const className = (codeNode && codeNode.getAttribute('class')) || '';
-        const classMatch = /language-([\w+#.-]+)/.exec(className);
-        if (classMatch) {
-          language = classMatch[1];
-        } else {
-          const header = node.querySelector(SELECTORS.codeLanguageHeader);
-          const headerText = ((header && header.textContent) || '').trim();
-          // The header is a bare language name; anything longer is UI chrome.
-          if (/^[\w+#.-]{1,20}$/.test(headerText)) language = headerText.toLowerCase();
-        }
+        const headerSelector = node.matches(SELECTORS.codeBlock)
+          ? SELECTORS.codeLanguageHeader
+          : SELECTORS.legacyCodeLanguageHeader;
+        const classMatch = /language-([\w+#.-]+)/.exec(codeNode?.className || '');
+        const language = [
+          codeNode?.getAttribute('data-language'),
+          classMatch?.[1],
+          node.querySelector(headerSelector)?.textContent.trim().toLowerCase(),
+        ].find((candidate) => candidate && /^[\w+#.-]{1,30}$/.test(candidate)) || '';
 
         const fence = fenceFor(code);
         return '\n\n' + fence + language + '\n' + code + '\n' + fence + '\n\n';
@@ -409,17 +406,19 @@
   // Message -> Markdown
   // --------------------------------------------------------------------------
 
-  const messageBody = (message) => message.querySelector(SELECTORS.body) || message;
+  const messageBody = (message) =>
+    message.querySelector(SELECTORS.assistantBody) ||
+    message.querySelector(SELECTORS.legacyBody) ||
+    message;
 
   // Note that the unresolved-math counter is NOT reset here: a whole-chat
   // export calls this once per turn and needs the total across all of them.
   // Callers reset it.
   const messageToMarkdown = (message) => {
     if (!turndown) turndown = buildTurndown();
-    // Convert a detached clone so nothing mutates the live page.
-    const clone = messageBody(message).cloneNode(true);
-    const markdown = turndown.turndown(clone);
-    return markdown.replace(/\n{3,}/g, '\n\n').trim();
+    // Turndown clones the body before conversion and preserves blank lines
+    // inside math and code blocks.
+    return turndown.turndown(messageBody(message)).trim();
   };
 
   const assistantMessages = () =>
@@ -434,10 +433,8 @@
         selection.anchorNode.nodeType === 1
           ? selection.anchorNode
           : selection.anchorNode.parentElement;
-      const owner = anchor && anchor.closest && anchor.closest(SELECTORS.message);
-      if (owner && owner.getAttribute(SELECTORS.roleAttribute) === 'assistant') {
-        return owner;
-      }
+      const owner = anchor?.closest(SELECTORS.assistantMessage);
+      if (owner) return owner;
     }
     const all = assistantMessages();
     return all.length ? all[all.length - 1] : null;
@@ -458,13 +455,18 @@
 
     let turns = 0;
     for (const turn of document.querySelectorAll(SELECTORS.turn)) {
-      const message = turn.querySelector(SELECTORS.message);
-      if (!message) continue;
-      const body = messageToMarkdown(message);
-      if (!body) continue;
-      const role = turn.getAttribute(SELECTORS.turnRoleAttribute) || 'unknown';
-      parts.push('# ' + (ROLE_LABELS[role] || role) + '\n\n' + body);
-      turns += 1;
+      const legacyRole = turn.getAttribute(SELECTORS.legacyTurnRole);
+      const messages = Array.from(turn.querySelectorAll(SELECTORS.message)).filter(
+        (message) => message.closest(SELECTORS.turn) === turn
+      );
+      if (legacyRole) messages.splice(1);
+      for (const message of messages) {
+        const body = messageToMarkdown(message);
+        if (!body) continue;
+        const role = legacyRole || (message.matches(SELECTORS.assistantMessage) ? 'assistant' : 'user');
+        parts.push('# ' + (ROLE_LABELS[role] || role) + '\n\n' + body);
+        turns += 1;
+      }
     }
 
     return { markdown: parts.join('\n\n'), turns, title };
@@ -795,13 +797,21 @@
   // --------------------------------------------------------------------------
 
   const injectInto = (turn) => {
-    if (turn.querySelector('[' + INJECTED_ATTRIBUTE + ']')) return;
-    const template = turn.querySelector(SELECTORS.copyButton);
-    if (!template) return;
-    const bar = template.parentElement;
-    if (!bar) return;
-    const message = turn.querySelector(SELECTORS.message);
-    if (!message) return;
+    if (!turn.querySelector(SELECTORS.assistantMessage)) return;
+    // Today's group contains both roles. The prompt's action bar is nested
+    // in the prompt itself, and the assistant's bar is beside its response.
+    const actionBar = Array.from(turn.querySelectorAll(SELECTORS.actionBar)).find(
+      (bar) => !bar.closest(SELECTORS.userMessage)
+    );
+    const template = actionBar
+      ? actionBar.querySelector(SELECTORS.copyButton) || actionBar.querySelector('button')
+      : turn.querySelector(SELECTORS.copyButton);
+    const bar = template?.parentElement;
+    if (!bar || bar.querySelector('[' + INJECTED_ATTRIBUTE + ']')) return;
+    const copyTurnMessage = () => {
+      const message = turn.querySelector(SELECTORS.assistantMessage);
+      if (message) copyMessage(message);
+    };
 
     const main = nativeButton(template);
     main.button.setAttribute('aria-label', 'Copy as clean Markdown');
@@ -809,7 +819,7 @@
     main.wrap.appendChild(markdownIcon());
     main.button.addEventListener('click', (event) => {
       event.preventDefault();
-      copyMessage(message);
+      copyTurnMessage();
     });
 
     const more = nativeButton(template, { narrow: true });
@@ -825,7 +835,7 @@
         return;
       }
       showMenu(more.button, [main.button, more.button], [
-        { label: 'Copy this message', run: () => copyMessage(message) },
+        { label: 'Copy this message', run: copyTurnMessage },
         { label: 'Copy whole chat', run: copyChat },
         { label: 'Download whole chat (.md)', run: downloadChat },
       ]);
@@ -835,16 +845,14 @@
     // right of the bar, past ChatGPT's own actions.
     bar.appendChild(main.button);
     bar.appendChild(more.button);
+    if (ALWAYS_SHOW_ACTIONS) revealActionBar(actionBar || bar);
   };
 
   // The bar is `pointer-events-none` behind a mask that only slides open on
   // `group-hover/turn-messages`. Both are overridden inline on the element we
   // already have a handle on, rather than by matching their utility class
   // names, which are arbitrary-value Tailwind and change freely.
-  const revealActionBar = (turn) => {
-    const template = turn.querySelector(SELECTORS.copyButton);
-    const bar = template && template.parentElement;
-    if (!bar) return;
+  const revealActionBar = (bar) => {
     // Drop the mask entirely rather than sliding it to `0 0` as their hover
     // rule does. The gradient is `black 33%` over a `300%` wide mask, so at
     // position 0 the reveal ends right at the element's edge -- which fades
@@ -852,13 +860,11 @@
     bar.style.setProperty('mask-image', 'none', 'important');
     bar.style.setProperty('-webkit-mask-image', 'none', 'important');
     bar.style.setProperty('pointer-events', 'auto', 'important');
+    bar.style.setProperty('--actions-opacity', '1', 'important');
   };
 
   const injectAll = () => {
-    if (ALWAYS_SHOW_ACTIONS) {
-      for (const turn of document.querySelectorAll(SELECTORS.turn)) revealActionBar(turn);
-    }
-    for (const turn of document.querySelectorAll(SELECTORS.assistantTurn)) {
+    for (const turn of document.querySelectorAll(SELECTORS.turn)) {
       injectInto(turn);
     }
   };
@@ -879,6 +885,8 @@
   new MutationObserver(scheduleInject).observe(document.body, {
     childList: true,
     subtree: true,
+    attributes: true,
+    attributeFilter: ['aria-label', SELECTORS.legacyTurnRole, 'data-chatgpt-assistant-response'],
   });
   injectAll();
 

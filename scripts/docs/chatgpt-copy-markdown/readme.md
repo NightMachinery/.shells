@@ -1,12 +1,13 @@
-# Copying ChatGPT messages without destroying the LaTeX
+# Copy ChatGPT messages as Markdown
 
 `~/scripts/javascript/userscripts/chatgpt-copy-markdown.user.js` is a
 Tampermonkey userscript that copies a ChatGPT message as Markdown by
 serializing the *rendered* DOM, instead of using ChatGPT's own copy button.
 
-It exists because ChatGPT's copy button silently destroys every equation.
+The Markdown button copies one reply. Its menu can copy or download the whole
+conversation, including your prompts. Equations keep their LaTeX source.
 
-## The bug
+## Why copy from the rendered message?
 
 Copy a message containing math and the delimiters come back stripped:
 
@@ -42,14 +43,10 @@ the same output.
 This is a copy-path bug only. The message renders correctly on screen, so the
 exact TeX is still present in the page and the recovery can be lossless.
 
-## Why `data-math-source` and not the usual approach
+## Where the LaTeX comes from
 
-Nearly every "fix ChatGPT LaTeX copying" script and extension reads the KaTeX
-MathML annotation, `annotation[encoding="application/x-tex"]`. **That does not
-work on ChatGPT.** Verified against the live page: `span.katex` is present 6
-times in a message while `annotation[encoding="application/x-tex"]`,
-`.katex-mathml` and `<math>` are present *zero* times. ChatGPT renders KaTeX in
-HTML-only mode, which emits no MathML at all.
+In the original ChatGPT layout, KaTeX rendered HTML without MathML annotations.
+The page stored LaTeX in `data-math-source` on a wrapper around `.katex`.
 
 Reading the annotation therefore finds nothing, and the usual fallback — the
 node's `textContent` — yields the rendered glyphs, e.g.
@@ -87,8 +84,10 @@ Two structural details that are easy to get wrong:
 
 ## Install
 
-Tampermonkey, then open the raw file and accept the install prompt. It matches
-`https://chatgpt.com/*` and `https://chat.openai.com/*`.
+With Tampermonkey enabled, open the
+[raw userscript](https://raw.githubusercontent.com/NightMachinery/.shells/master/scripts/javascript/userscripts/chatgpt-copy-markdown.user.js)
+and accept the install or update prompt. Reload a ChatGPT conversation to see
+the Markdown button. The script runs on `chatgpt.com` and `chat.openai.com`.
 
 The script is self-contained: Turndown 7.2.0 and turndown-plugin-gfm 1.0.2 are
 vendored verbatim at the bottom of the file, so there is no network dependency
@@ -125,11 +124,8 @@ Also available:
   the last assistant message. Ignored while the composer has focus.
 - Tampermonkey's menu carries all three actions, for when no message is in view.
 
-Action bars are forced visible rather than appearing on hover. ChatGPT keeps
-them `pointer-events-none` behind a sliding mask; both are overridden inline on
-the bar element, not by matching their utility class names, which are
-arbitrary-value Tailwind and change freely. Set `ALWAYS_SHOW_ACTIONS` to false
-to leave the hover behaviour alone.
+Assistant action bars are kept visible. Set `ALWAYS_SHOW_ACTIONS` to false to
+use ChatGPT's default hover behaviour.
 
 Button styling is cloned from the adjacent native copy button at injection time,
 so ChatGPT's theme tokens and hover states apply and a restyle on their side
@@ -143,8 +139,10 @@ the entire reason this script exists.
 
 ### Whole-chat export
 
-Both whole-chat actions walk every `section[data-turn]` in order and emit the
-conversation title and URL, then one section per turn. Role headings are **H1**
+Both whole-chat actions emit the conversation title and URL, followed by
+each rendered prompt and reply in page order. Current ChatGPT groups a prompt
+and reply under `[data-virtualized-turn]`. The older layout uses a separate
+`section[data-turn]` for each message. Role headings are **H1**
 so that a message's own H2/H3 nest underneath rather than colliding with them;
 after `md2org` that gives `* User` / `* ChatGPT` with content headings below at
 `**`. User turns are included, read from `.whitespace-pre-wrap`.
@@ -159,10 +157,10 @@ reader, and `$$` produces a `DisplayMath` node, so `org_math_env.lua` still
 converts display math to `\begin{equation*}` exactly as before. To change this,
 edit `MATH_DELIMITERS` at the top of the script.
 
-Code fences get their language from the `<code>` element's `language-*` class,
-falling back to the header bar text. The fence is grown past the longest
-backtick run in the body, so code containing a fence does not truncate the
-block.
+Code fences get their language from the `<code>` element's `data-language`
+attribute, its `language-*` class, or the header label. Code blocks without
+`<pre>` also export as fences. The fence grows past the longest backtick run
+in the code, and blank lines inside it are preserved.
 
 Citations become ordinary inline Markdown links. The visible pill label carries
 a grouped-source badge such as `Artificial Analysis+1`, which is stripped, and
@@ -175,9 +173,10 @@ ChatGPT's own copy path omits.
 
 ## Verifying after a ChatGPT redesign
 
-The script is coupled to ChatGPT's DOM and will eventually break. All the
-fragile parts are in the `SELECTORS` object and the `mathSource` /
-`isDisplayMath` functions at the top.
+Start with `SELECTORS`, `mathSource`, and `isDisplayMath` when ChatGPT changes
+its markup. In the current layout, assistant content lives under
+`[data-response-body]`, prompts under `[data-accepted-prompt-id]`, and the
+Markdown controls join the assistant's `.turn-action-controls` bar.
 
 The conversion can be exercised against the live page without touching the
 clipboard. The script exposes `window.__chatgptCopyMarkdown`, so with a
