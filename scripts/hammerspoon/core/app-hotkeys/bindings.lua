@@ -130,9 +130,9 @@ appHotkey{
     }
 }
 -- Hyper+Shift+G opens YPaseo or Paseo.
-appHotkey{ key='g', mods={'shift'}, appName={ 'sh.paseo.ypaseo.desktop', 'sh.paseo.desktop' } }
+appHotkey{ key='m', mods={'shift'}, appName={ 'sh.paseo.ypaseo.desktop', 'sh.paseo.desktop' } }
 
--- Hyper+Shift+M opens Music through Purple's local window capability.
+-- Hyper+Ctrl+M opens Music through Purple's local window capability.
 local purpleMusicTask
 local purpleMusicRetry
 local purpleAppPath = "/Applications/Purple Telegram.app"
@@ -167,7 +167,7 @@ end
 
 hyper_bind_v2{
     key="m",
-    mods={"shift"},
+    mods={"ctrl"},
     pressedfn=function()
         if purpleMusicTask or purpleMusicRetry then return end
         local matchingApp = hs.fnutils.find(
