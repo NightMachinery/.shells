@@ -5,7 +5,7 @@ Usage:
   tsend.py poll [--] <receiver> <question> [--option=<option>]... [--option-json=<json>]... [--options-parse-mode=<mode>] [--allow-multiple] [--allow-adding-options | --no-adding-options] [--poll-type=<type>] [--correct-index=<index>] [--explanation=<text>] [--open-period=<seconds>] [--close-date=<timestamp>] [--close-in=<when>] [--anonymous] [--disable-notification] [-v...] [--lock-timeout=<seconds>] [--lock-path=<lockpath>]
   tsend.py delete [-v...] [--lock-timeout=<seconds>] [--lock-path=<lockpath>] [--] <receiver> <message_id>...
   tsend.py edit [--parse-mode=<parser>] [-v...] [--lock-timeout=<seconds>] [--lock-path=<lockpath>] [--] <receiver> <message_id> <message>
-  tsend.py [--file=<file>]... [--no-album --force-document --link-preview --parse-mode=<parser> --print-ids] [-v...] [--lock-timeout=<seconds>] [--lock-path=<lockpath>] [--album | --no-album] [--] <receiver> <message>
+  tsend.py [--file=<file>]... [--no-album --force-document --link-preview --parse-mode=<parser> --print-ids] [--max-parts=<count>] [-v...] [--lock-timeout=<seconds>] [--lock-path=<lockpath>] [--album | --no-album] [--] <receiver> <message>
   tsend.py (-h | --help)
   tsend.py --version
 
@@ -18,14 +18,15 @@ Options:
     --lock-path <lockpath>  Path to lock file.
 
   Message command:
-    -f <file> --file=<file>  Sends a file, with message as its caption. (Can be specified multiple times, and sends all the files as an album. So they have to be the same kind of 'media'.)
-    --force_document  Whether to send the given file as a document or not.
-    --link_preview  Whether to show a preview of web links.
+    -f <file> --file=<file>  Attach a file. Short classic text is its caption. Rich text and longer captions are sent first, and the files reply to them. Repeat to send multiple files.
+    --force-document  Send attachments as documents.
+    --link-preview  Show a preview of web links.
     --parse-mode <parser>  Which parser to use for the message: "markdown" or "md" (what an omitted flag means), "html", "none", or "rich".
         "rich" sends a rich message, whose Markdown Telegram parses itself: headings, tables, task lists, LaTeX, footnotes and <details>.
-        A rich message holds at most 32768 characters and 500 blocks; longer text fails rather than being split, and it cannot be combined with --file.
+        Long text splits at block boundaries in every mode (4000 characters for classic text, 32768 characters and 500 blocks for rich).
         Bots need nothing extra, but user accounts need Premium. The Telethon backend needs Telethon 1.44 or newer; the Bot API backend (TSEND_BACKEND=2) needs no upgrade.
-    --album  Send files as an album. (This flag has not been implemented for the first backend!)
+    --max-parts <count>  Beyond this many message parts, send the text as one file. Defaults to TSEND_MAX_PARTS or 3. Use 0 for no cap.
+    --album  Group compatible files as an album (the default).
     --no-album  Do not send files as an album.
     --print-ids  Print the id of every message sent, one per line, on stdout. These are what the delete and edit commands take.
 
@@ -60,7 +61,8 @@ Examples:
   tsend.py --print-ids -- some_channel "draft"    # prints e.g. 42
   tsend.py edit -- some_channel 42 "final"
   tsend.py delete -- some_channel 42
-  tsend.py --parse-mode=rich -- some_friend "$(< notes.md)"    # tables, headings and math, rendered by Telegram
+  tsend.py --parse-mode=rich --max-parts=0 --print-ids -- some_friend "$(< notes.md)"
+  tsend.py --parse-mode=rich --file=chart.png -- some_friend "$(< notes.md)"
 
 Dependencies:
   pip install -U pynight IPython aiofile docopt PySocks telethon python-telegram-bot dateparser
@@ -68,6 +70,11 @@ Dependencies:
 Created by Fereidoon Mehri. I release my contribution to this program to the public domain (CC0).
 """
 from docopt import docopt
+from bisect import bisect_left, bisect_right
+from collections import deque
+from html import unescape
+from itertools import accumulate
+from typing import NamedTuple
 from bs4 import BeautifulSoup
 from urllib.parse import urlparse
 from urllib.request import urlopen
@@ -658,260 +665,145 @@ def record_sent(sent_ids, sent):
         sent_ids.append(message_id)
 
 
-async def discreet_send(
-    client,
-    receiver,
-    message,
-    file=None,
-    force_document=False,
-    parse_mode=None,
-    reply_to=None,
-    link_preview=False,
-    album_mode=True,
-    max_retries=5,
-    verbosity=1,
-    sent_ids=None,
+class RichBlockLimit(SendFailed):
+    pass
+
+
+def rich_block_limit(error):
+    if error is None:
+        return False
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", type(error).__name__)
+    message = f"{name} {error} {getattr(error, 'message', '')}".lower().replace("_", " ")
+    return re.search(
+        r"too many (?:\w+ )*blocks\b|\bblocks? (?:count )?(?:too many|limit|is too (?:big|large))",
+        message,
+    ) is not None
+
+
+async def send_sequence(
+    message, mode, *, send_part, send_files, files, force_document,
+    max_parts, sent_ids, source, bot_api=False, caption_limit=1024,
 ):
-    if file and len(file) > 1 and album_mode == False:
-        res = None
-        for f in file:
-            res = await discreet_send(
-                client,
-                receiver,
-                message,
-                f,
-                force_document,
-                parse_mode,
-                reply_to,
-                link_preview,
-                album_mode=True,
-                sent_ids=sent_ids,
-            )
+    if files and mode != "rich":
+        _, sizes, _ = _split_metrics(message, mode, bot_api)
+        if sizes[-1] <= caption_limit:
+            await send_files(files, message, mode, force_document, None)
+            return
 
-        return res
-
-    message = message.strip()
-    last_msg = reply_to
-
-    if file and len(file) == 1:
-        file = file[0]
-
-    if len(message) == 0:
-        if file:
-            sent = False
-            refreshed = False
-            for attempt in range(max_retries):
-                try:
-                    last_msg = await client.send_file(
-                        receiver,
-                        file,
-                        reply_to=(last_msg),
-                        allow_cache=False,
-                        force_document=force_document,
-                    )
-                    record_sent(sent_ids, last_msg)
-                    sent = True
-                    break
-                except Exception as e:
-                    if is_permanent_error(e) and not refreshed:
-                        #: Most likely a stale access_hash; re-resolve once and retry.
-                        refreshed = True
-                        entity = await refresh_entity(client, receiver, verbosity)
-                        if entity is not None:
-                            receiver = entity
-                            continue
-
-                    if is_permanent_error(e):
-                        raise SendFailed(
-                            f"Cannot send file to {receiver}: {type(e).__name__}: {e}"
-                        ) from e
-
-                    await handle(e, attempt, max_retries, verbosity)
-
-            if not sent:
-                raise SendFailed(
-                    f"Failed to send file to {receiver} after {max_retries} attempts."
-                )
-
-        return last_msg
-    else:
-        length = len(message)
-        if length <= 12000:
-            s = 0
-            e = 4000
-            refreshed = False
-            while length > s:
-                sent = False
-                for attempt in range(max_retries):
-                    try:
-                        last_msg = await client.send_message(
-                            receiver,
-                            message[s:e],
-                            file=file,
-                            force_document=force_document,
-                            parse_mode=parse_mode,
-                            link_preview=link_preview,
-                            reply_to=(last_msg),
-                        )
-                        record_sent(sent_ids, last_msg)
-                        sent = True
-                        break
-
-                    except Exception as err:
-                        if is_permanent_error(err) and not refreshed:
-                            #: Most likely a stale access_hash in the session's entity
-                            #: cache; re-resolve once and retry before giving up.
-                            refreshed = True
-                            entity = await refresh_entity(client, receiver, verbosity)
-                            if entity is not None:
-                                receiver = entity
-                                continue
-
-                        if is_permanent_error(err):
-                            raise SendFailed(
-                                f"Cannot send to {receiver}: {type(err).__name__}: {err}"
-                            ) from err
-
-                        await handle(err, attempt, max_retries, verbosity)
-
-                if not sent:
-                    #: Previously this fell through silently and the loop just advanced
-                    #: to the next chunk, so tsend exited 0 having sent nothing.
-                    raise SendFailed(
-                        f"Failed to send to {receiver} after {max_retries} attempts."
-                    )
-
-                s = e
-                e = s + 4000
-        else:
-            from brish import z
-
-            f = z(
-                """
-            local f="$(gmktemp --suffix .txt)"
-            ec {message} > "$f"
-            ec "$f"
-            """
-            ).outrs
-            last_msg = await client.send_file(
-                receiver,
-                f,
-                reply_to=last_msg,
-                allow_cache=False,
-                caption="This message is too long, so it has been sent as a text file.",
-            )
-            record_sent(sent_ids, last_msg)
-            z("command rm {f}")
-            if file:
-                last_msg = await client.send_file(
-                    receiver, file, reply_to=(last_msg), allow_cache=False
-                )
-                record_sent(sent_ids, last_msg)
-        return last_msg
-
-
-async def ptb_send(
-    bot,
-    chat_id,
-    parse_mode,
-    message="",
-    files=None,
-    max_retries=20,
-    verbosity=2,
-    album_p=True,
-    force_document=False,
-    sent_ids=None,
-):
-    from telegram import InputMediaPhoto, InputMediaDocument
-
-    # If no files are provided, just send the message with retry logic
-    if not files:
-        for attempt in range(max_retries):
-            try:
-                sent = await bot.send_message(
-                    chat_id=chat_id, text=message, parse_mode=parse_mode
-                )
-                record_sent(sent_ids, sent)
-                break
-            except Exception as e:
-                await handle(e, attempt, max_retries, verbosity)
-        return
-
-    media_group_photos = []
-    media_group_docs = []
-
-    async def send_media_group(media_group, is_image):
-        attempt = 0
-
-        if 2 <= len(media_group) <= 10 and album_p:
-            for attempt in range(max_retries):
-                try:
-                    sent = await bot.send_media_group(
-                        chat_id=chat_id,
-                        media=media_group,
-                        caption=message,
-                        parse_mode=parse_mode,
-                    )
-                    record_sent(sent_ids, sent)
-                    break
-                except Exception as e:
-                    await handle(e, attempt, max_retries, verbosity)
-        else:  # if album_p is False or there's only one file, send files individually
-            for media in media_group:
-                for attempt in range(max_retries):
-                    try:
-                        if not force_document and is_image:
-                            sent = await bot.send_photo(
-                                chat_id=chat_id,
-                                photo=media.media,
-                                caption=message,
-                                parse_mode=parse_mode,
-                            )
-                        else:
-                            sent = await bot.send_document(
-                                chat_id=chat_id,
-                                document=media.media,
-                                caption=message,
-                                parse_mode=parse_mode,
-                            )
-                        record_sent(sent_ids, sent)
-                        break
-                    except Exception as e:
-                        await handle(e, attempt, max_retries, verbosity)
-
-        media_group.clear()
-
-    for f in files:
-        is_image = False
+    plan = split_message(message, mode, bot_api=bot_api)
+    parts = deque(plan or ())
+    use_file = plan is None
+    reply_to = None
+    delivered = 0
+    while parts and (not max_parts or delivered + len(parts) <= max_parts):
+        part = parts.popleft()
         try:
-            file_type = os.path.splitext(f)[1].lower()  # get file extension
-            is_image = file_type in [".jpg", ".jpeg", ".png"]
-        except:
-            pass
+            sent = await send_part(part, reply_to)
+        except RichBlockLimit:
+            split = split_message(part, mode, bisect=True)
+            if split is None:
+                use_file = True
+                break
+            parts.extendleft(reversed(split))
+            continue
+        ids = []
+        record_sent(ids, sent)
+        record_sent(sent_ids, ids)
+        delivered += 1
+        if ids:
+            reply_to = ids[-1]
+        elif parts or files:
+            raise SendFailed("Telegram did not return the id needed to reply to this message.")
 
-        with open(f, "rb") as file:
-            if is_image:
-                media = InputMediaPhoto(
-                    media=file, caption=message, parse_mode=parse_mode
+    if use_file or parts:
+        suffix = {"md": ".md", "rich": ".md", "html": ".html", "none": ".txt"}[mode]
+        with tempfile.TemporaryDirectory(prefix="tsend-") as directory:
+            path = Path(directory) / ("message" + suffix)
+            path.write_text(source, encoding="utf-8")
+            sent = await send_files(
+                [str(path)], "This message is too long, so it has been sent as a text file.",
+                "none", True, reply_to,
+            )
+        ids = []
+        record_sent(ids, sent)
+        if files and not ids:
+            raise SendFailed("Telegram did not return the id needed to reply to the text file.")
+        if ids:
+            reply_to = ids[-1]
+
+    if files:
+        await send_files(files, "", "none", force_document, reply_to)
+
+
+async def telethon_send_files(
+    client, receiver, files, caption, mode, force_document, reply_to,
+    *, album, verbosity, sent_ids,
+):
+    async def send(group):
+        async def op(peer):
+            return await client.send_file(
+                peer, group, caption=caption or None, parse_mode=None if mode == "none" else mode,
+                reply_to=reply_to, allow_cache=False, force_document=force_document,
+            )
+
+        sent = await telethon_peer_op(client, receiver, op, "send file", verbosity=verbosity)
+        record_sent(sent_ids, sent)
+        return sent
+
+    if album and len(files) > 1:
+        return await send(files)
+    return [await send(path) for path in files]
+
+
+async def ptb_send_files(
+    bot, chat_id, files, caption, mode, force_document, reply_to,
+    *, album, verbosity, sent_ids,
+):
+    from telegram import InputFile, InputMediaDocument, InputMediaPhoto
+
+    kwargs = dict(chat_id=chat_id, caption=caption or None, parse_mode=ptb_get_parse_mode(mode))
+    if reply_to is not None:
+        kwargs["reply_to_message_id"] = reply_to
+    groups = {True: [], False: []}
+    sent = []
+
+    def load(path, *, attach=False):
+        with open(path, "rb") as file:
+            return InputFile(file, attach=attach)
+
+    async def send_group(group, photo):
+        if len(group) > 1 and album:
+            media_type = InputMediaPhoto if photo else InputMediaDocument
+            media = [media_type(media=load(path, attach=True)) for path in group]
+            result = await ptb_retry(
+                lambda: bot.send_media_group(media=media, **kwargs),
+                what="send album", fatal_p=ptb_rejected_p, verbosity=verbosity,
+            )
+            record_sent(sent_ids, result)
+            sent.extend(result)
+        else:
+            method = bot.send_photo if photo else bot.send_document
+            argument = "photo" if photo else "document"
+            for path in group:
+                item = load(path)
+                result = await ptb_retry(
+                    lambda: method(**{argument: item}, **kwargs),
+                    what="send file", fatal_p=ptb_rejected_p, verbosity=verbosity,
                 )
-                media_group_photos.append(media)
-            else:
-                media = InputMediaDocument(
-                    media=file, caption=message, parse_mode=parse_mode
-                )
-                media_group_docs.append(media)
+                record_sent(sent_ids, result)
+                sent.append(result)
+        group.clear()
 
-        # When media_group reaches 10 items, send them as a group
-        if len(media_group_photos) == 10:
-            await send_media_group(media_group_photos, is_image=True)
-        if len(media_group_docs) == 10:
-            await send_media_group(media_group_docs, is_image=False)
-
-    # If media_groups contains between 1 and 9 items, send them as a group or individually
-    if media_group_photos:
-        await send_media_group(media_group_photos, is_image=True)
-    if media_group_docs:
-        await send_media_group(media_group_docs, is_image=False)
+    for path in files:
+        photo = not force_document and Path(path).suffix.lower() in (".jpg", ".jpeg", ".png")
+        group = groups[photo]
+        group.append(path)
+        if not album or len(group) == 10:
+            await send_group(group, photo)
+    for photo, group in groups.items():
+        if group:
+            await send_group(group, photo)
+    return sent
 
 
 def ptb_get_parse_mode(mode_str):
@@ -921,36 +813,12 @@ def ptb_get_parse_mode(mode_str):
     from telegram.constants import ParseMode
 
     parse_modes = {
-        # "markdown": ParseMode.MARKDOWN_V2,
         "markdown": ParseMode.MARKDOWN,
         "html": ParseMode.HTML,
         "none": None,
     }
 
     return parse_modes.get(mode_str, parse_modes["markdown"])
-
-
-async def ptb_send_files_v1(
-    bot,
-    arguments,
-    message,
-    parse_mode=None,
-    **kwargs,
-):
-    chat_id = p2int(arguments["<receiver>"])
-    files = arguments["--file"]
-    album_p = not arguments["--no-album"]
-
-    await ptb_send(
-        bot=bot,
-        files=files,
-        chat_id=chat_id,
-        message=message,
-        parse_mode=parse_mode,
-        album_p=album_p,
-        force_document=arguments["--force-document"],
-        **kwargs,
-    )
 
 
 async def ptb_send_poll(bot, poll_arguments, max_retries=20, verbosity=2):
@@ -1129,9 +997,6 @@ def edit_text_check(message):
 
 
 RICH_PARSE_MODE = "rich"
-#: The Bot API's "Rich Message Limits". A rich message is also capped at 500
-#: blocks, counting nested blocks, list items and table rows, but only the
-#: server can count those, so that limit surfaces as its error.
 RICH_MESSAGE_MAX_CHARS = 32768
 
 
@@ -1139,18 +1004,314 @@ def parse_mode_rich_p(parse_mode_str):
     return str(parse_mode_str or "").strip().lower() == RICH_PARSE_MODE
 
 
-def rich_markdown_check(markdown):
-    """Returns `markdown` ready to send as a rich message, or exits saying why it cannot be one."""
+CLASSIC_MESSAGE_MAX_CHARS = 4000
+RICH_MESSAGE_MAX_BLOCKS = 500
+
+_FENCE = re.compile(r"^[ \t]*(?P<mark>`{3,}|~{3,})[^\n]*", re.M)
+_MATH = re.compile(r"^[ \t]*\$\$(?:[^\n]*?\$\$[ \t]*$|[ \t]*$)", re.M)
+_TABLE_CELL_RULE = re.compile(r"[ \t]*:?-+:?[ \t]*")
+_LIST_ITEM = re.compile(r"(?P<indent>[ \t]*)(?:[-+*]|\d+[.)])[ \t]+\S")
+_HTML_TOKEN = re.compile(
+    r"</?(?P<tag>[a-zA-Z][\w-]*)(?:\s+(?:[^>'\"]|'[^']*'|\"[^\"]*\")*)?\s*/?>"
+    r"|&(?:#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z][\w]*);"
+)
+_MD_LINK = r"!?\[(?P<label>(?:[^\[\]\\]|\\.)*)\]\((?:[^()\\]|\\.|\([^()]*\))*\)"
+_MD_INLINE = re.compile(
+    rf"{_MD_LINK}|(?<!`)(?P<code_mark>`+)(?P<code_body>[^`]+)(?P=code_mark)(?!`)"
+    r"|(?P<mark>\*{1,3}|_{1,3}|~~|==|\|\|)"
+    r"(?P<body>(?!\s)(?:\\.|[^\\])+?)(?<!\s)(?P=mark)|\\[^\w\s]"
+)
+_HTML_VOID = frozenset(("br", "hr", "img", "input", "link", "meta", "source", "wbr"))
+
+
+class _SplitRegion(NamedTuple):
+    start: int
+    body_start: int
+    body_end: int
+    end: int
+    reopen: str = ""
+    close: str = ""
+
+
+def _message_structure(text, mode, bot_api):
+    """Find protected spans, rendered character removals and estimated block starts."""
+    regions = []
+    hidden = []
+    blocks = []
+    opaque_until = 0
+    lines = text.splitlines(keepends=True)
+    offsets = list(accumulate(map(len, lines), initial=0))
+    paragraph = False
+    table_until = -1
+    for i, line in enumerate(lines):
+        start, end = offsets[i:i + 2]
+        if start < opaque_until:
+            continue
+        fence = _FENCE.match(line)
+        math = _MATH.match(line)
+        if fence and fence["mark"] in line[fence.end("mark"):]:
+            fence = None
+        if fence or math:
+            mark = fence["mark"] if fence else "$$"
+            if math and math[0].strip() != mark:
+                regions.append(_SplitRegion(start, end, end, end))
+                opaque_until = end
+                blocks.append(start)
+                paragraph = False
+                continue
+            extra = mark[0] + "*" if fence else ""
+            closer = re.compile(rf"^[ \t]*{re.escape(mark)}{extra}[ \t]*\r?$", re.M)
+            if closing := closer.search(text, end):
+                body_end, opaque_until = closing.start(), closing.end()
+                if text[opaque_until:opaque_until + 1] == "\n":
+                    opaque_until += 1
+            else:
+                body_end = opaque_until = len(text)
+            regions.append(_SplitRegion(start, end, body_end, opaque_until, line, "\n" + mark))
+            if mode == "md" and mark == "```" and closing:
+                if bot_api:
+                    hidden.extend(((start, end), (body_end, closing.end())))
+                else:
+                    mark_start = start + fence.start("mark")
+                    closing_start = closing.start() + len(closing[0]) - len(closing[0].lstrip(" \t"))
+                    hidden.extend(((mark_start, mark_start + 3), (closing_start, closing_start + 3)))
+            blocks.append(start)
+            paragraph = False
+            continue
+        if (
+            i > table_until and i + 1 < len(lines) and "|" in line
+            and all(_TABLE_CELL_RULE.fullmatch(cell) for cell in lines[i + 1].strip().strip("|").split("|"))
+        ):
+            table_until = i + 1
+            while table_until + 1 < len(lines) and "|" in lines[table_until + 1]:
+                table_until += 1
+            header = text[start:offsets[i + 2]]
+            regions.append(_SplitRegion(start, offsets[i + 2], offsets[table_until + 1], offsets[table_until + 1], header))
+            blocks.append(start)
+        item = _LIST_ITEM.match(line)
+        if item:
+            indent = len(item["indent"])
+            last = i + 1
+            while last < len(lines):
+                following = lines[last]
+                if not following.strip() and last + 1 < len(lines):
+                    following = lines[last + 1]
+                if not following.strip() or len(following) - len(following.lstrip(" \t")) <= indent:
+                    break
+                last += 1
+            end_of_item = offsets[last]
+            regions.append(_SplitRegion(start, start + item.end() - 1, end_of_item, end_of_item))
+        structural = (
+            i <= table_until or item is not None
+            or re.match(r"\s*(?:#{1,6}\s|>|</?(?:details|summary)\b)", line)
+        )
+        if line.strip() and (structural or not paragraph):
+            blocks.append(start)
+        paragraph = bool(line.strip() and not structural)
+
+    literal_regions = [
+        r for r in regions if r.close or (r.body_start == r.end and r.body_end == r.end)
+    ]
+    literal_starts = [r.start for r in literal_regions]
+
+    def in_literal(pos):
+        index = bisect_right(literal_starts, pos) - 1
+        return index >= 0 and pos < literal_regions[index].end
+
+    tags = []
+    if mode in ("html", "rich") or "<details" in text.lower():
+        for match in _HTML_TOKEN.finditer(text):
+            start, end = match.span()
+            if mode != "html" and in_literal(start):
+                continue
+            tag = match["tag"]
+            if tag is None:
+                regions.append(_SplitRegion(start, end, end, end))
+                if mode == "html":
+                    hidden.append((start + len(unescape(match[0])), end))
+                continue
+            tag = tag.lower()
+            if mode == "html":
+                hidden.append((start, end))
+            regions.append(_SplitRegion(start, end, end, end))
+            if tag in _HTML_VOID or match[0].endswith("/>"):
+                continue
+            if match[0].startswith("</"):
+                if tags and tags[-1][0] == tag:
+                    _, opening = tags.pop()
+                    if mode in ("html", "rich") or tag in ("details", "summary"):
+                        reopen = opening[0]
+                        close = match[0]
+                        if tag == "details" and mode != "html":
+                            reopen += "\n"
+                            close = "\n" + close
+                        regions.append(_SplitRegion(opening.start(), opening.end(), start, end, reopen, close))
+            else:
+                tags.append((tag, match))
+
+    def markdown_regions(first, last):
+        for match in _MD_INLINE.finditer(text, first, last):
+            start, end = match.span()
+            if match["label"] is not None:
+                group = "label"
+            elif match["code_body"] is not None:
+                group = "code_body"
+            else:
+                group = "body"
+            body_start, body_end = match.span(group)
+            if body_start < 0:
+                regions.append(_SplitRegion(start, end, end, end))
+                if mode == "md" and bot_api and match[0][1] in "_*`[":
+                    hidden.append((start, start + 1))
+                continue
+            mark = match["mark"] or match["code_mark"]
+            if mode == "md" and group == "label" and match[0].startswith("!"):
+                start += 1
+            regions.append(_SplitRegion(start, body_start, body_end, end, text[start:body_start], text[body_end:end]))
+            delimiters = ("*", "_", "`") if bot_api else ("**", "__", "~~", "`")
+            if mode == "md" and (group == "label" or mark in delimiters):
+                hidden.extend(((start, body_start), (body_end, end)))
+            if (mode == "rich" or (mode == "md" and not bot_api)) and group != "code_body":
+                markdown_regions(body_start, body_end)
+
+    if mode in ("md", "rich"):
+        first = 0
+        for region in literal_regions:
+            markdown_regions(first, region.start)
+            first = region.end
+        markdown_regions(first, len(text))
+    return regions, hidden, blocks
+
+
+def _split_points(text, regions):
+    starts = sorted(regions, key=lambda r: (r.start, -r.end))
+    pending = iter(starts)
+    region = next(pending, None)
+    active = []
+    for pos in range(1, len(text)):
+        active = [r for r in active if r.end > pos]
+        while region is not None and region.start < pos:
+            if region.end > pos:
+                active.append(region)
+            region = next(pending, None)
+        if any(not (r.body_start < pos < r.body_end) for r in active):
+            continue
+        previous = text[pos - 1]
+        if previous == "\n":
+            priority = 0 if not text[text.rfind("\n", 0, pos - 1) + 1:pos - 1].strip() else 1
+        else:
+            priority = 2 if previous.isspace() else 3
+        if active:
+            priority += 4
+        opening = "".join(r.reopen for r in active)
+        closing = "".join(r.close for r in reversed(active))
+        if previous == "\n" and closing.startswith("\n"):
+            closing = closing[1:]
+        yield pos, priority, opening, closing
+
+
+def _split_metrics(text, mode, bot_api):
+    regions, hidden, blocks = _message_structure(text, mode, bot_api)
+    sizes = [1] * len(text)
+    for start, end in hidden:
+        sizes[start:end] = [0] * (end - start)
+    return regions, list(accumulate(sizes, initial=0)), sorted(blocks)
+
+
+def split_message(
+    text, mode, *, bot_api=False, char_limit=None,
+    block_limit=RICH_MESSAGE_MAX_BLOCKS, bisect=False,
+):
+    """Return standalone source parts, or None if markup leaves no usable cut."""
+    rich = mode == "rich"
+    if char_limit is None:
+        char_limit = RICH_MESSAGE_MAX_CHARS if rich else CLASSIC_MESSAGE_MAX_CHARS
+    regions, sizes, blocks = _split_metrics(text, mode, bot_api)
+    if not bisect and sizes[-1] <= char_limit and (not rich or len(blocks) <= block_limit):
+        return [text] if text.strip() else []
+
+    def wrapper_size(wrapper):
+        if mode == "html":
+            return len(_HTML_TOKEN.sub("", wrapper))
+        if mode == "md":
+            return len(wrapper) if "\n" in wrapper else 0
+        return len(wrapper)
+
+    cuts = list(_split_points(text, regions))
+    parts = []
+    start = 0
+    opening = ""
+    cursor = 0
+    first_text = len(text) - len(text.lstrip())
+    last_text = len(text.rstrip())
+    while start < len(text):
+        budget = sizes[start] + char_limit - wrapper_size(opening)
+        end = bisect_right(sizes, budget) - 1
+        if rich:
+            first_block = bisect_left(blocks, start)
+            at_block_start = first_block < len(blocks) and blocks[first_block] == start
+            overhead_blocks = max(not at_block_start, len(opening.splitlines()))
+            available = block_limit - overhead_blocks
+            if available < 0:
+                return None
+            if first_block + available < len(blocks):
+                end = min(end, blocks[first_block + available])
+        if end == len(text) and not bisect:
+            parts.append(opening + text[start:])
+            break
+        best = None
+        best_score = None
+        midpoint = sizes[-1] // 2
+        for index in range(cursor, len(cuts)):
+            pos, priority, next_opening, closing = cuts[index]
+            if pos > end:
+                break
+            if sizes[pos] + wrapper_size(closing) > budget:
+                continue
+            if bisect and (
+                not first_text < pos < last_text
+                or sizes[-1] - sizes[pos] + len(next_opening) > char_limit
+            ):
+                continue
+            score = (priority, abs(sizes[pos] - midpoint) if bisect else -pos)
+            if best_score is None or score < best_score:
+                best, best_score = index, score
+        if best is None:
+            return None
+        pos, _, next_opening, closing = cuts[best]
+        body = text[start:pos]
+        if mode in ("md", "rich") and closing.startswith(("*", "_", "~~", "==", "||")):
+            body = body.rstrip()
+        parts.append(opening + body + closing)
+        if bisect:
+            return [parts[0], next_opening + text[pos:]]
+        start, opening, cursor = pos, next_opening, best + 1
+    return [part for part in parts if part.strip()]
+
+
+def max_parts_check(value):
+    if value is None:
+        value = getenv("TSEND_MAX_PARTS", "3")
+    try:
+        limit = int(value)
+        if limit >= 0:
+            return limit
+    except ValueError:
+        pass
+    raise SystemExit("--max-parts (or TSEND_MAX_PARTS) must be a non-negative integer.")
+
+
+def rich_markdown_check(markdown, *, editing=False):
+    """Trim outer blank lines and check the one-message limit for edits."""
     #: Only blank lines are trimmed from the start: stripping all leading
     #: whitespace would turn an indented code block into a paragraph.
     markdown = re.sub(r"\A(?:[ \t]*\n)+", "", str(markdown or "")).rstrip()
     if not markdown:
         raise SystemExit("A rich message cannot be empty.")
-    if len(markdown) > RICH_MESSAGE_MAX_CHARS:
+    if editing and len(markdown) > RICH_MESSAGE_MAX_CHARS:
         raise SystemExit(
             f"Rich message is too long: {len(markdown)}/{RICH_MESSAGE_MAX_CHARS} characters. "
-            "tsend does not split rich messages; shorten it, or send it with --parse-mode=md, "
-            "which splits long text and sends very long text as a file."
+            "An edit replaces just one message."
         )
     return markdown
 
@@ -1169,7 +1330,7 @@ async def telethon_peer_op(
     client, receiver, op, what, max_retries=5, verbosity=1, *, fatal_p=None
 ):
     """Runs `op(peer)`, re-resolving a stale peer once and retrying transient errors,
-    the way discreet_send does for sends. `fatal_p(err)`, when given, picks further
+    then retrying with the refreshed peer. `fatal_p(err)`, when given, picks further
     errors that fail at once instead of being retried."""
     refreshed = False
     attempt = 0
@@ -1316,10 +1477,10 @@ def telethon_rejected_p(err):
 
 
 async def telethon_send_rich(
-    client, receiver, *, rich_message, link_preview=False, verbosity=1, sent_ids=None
+    client, receiver, *, rich_message, link_preview=False, verbosity=1, sent_ids=None, reply_to=None
 ):
     """Sends one rich message (see telethon_rich_message) and returns its id."""
-    from telethon.tl import functions
+    from telethon.tl import functions, types
 
     async def op(peer):
         #: send_message takes no rich_message, so this is the raw request, which
@@ -1329,6 +1490,7 @@ async def telethon_send_rich(
             message="",
             rich_message=rich_message,
             no_webpage=not link_preview,
+            reply_to=types.InputReplyToMessage(reply_to) if reply_to is not None else None,
         )
         result = await client(request)
         message_id = telethon_sent_message_id(result, random_id=request.random_id)
@@ -1346,14 +1508,19 @@ async def telethon_send_rich(
             )
         return message_id
 
-    message_id = await telethon_peer_op(
-        client,
-        receiver,
-        op,
-        f"send a rich message to {receiver}",
-        verbosity=verbosity,
-        fatal_p=telethon_rejected_p,
-    )
+    try:
+        message_id = await telethon_peer_op(
+            client,
+            receiver,
+            op,
+            f"send a rich message to {receiver}",
+            verbosity=verbosity,
+            fatal_p=telethon_rejected_p,
+        )
+    except SendFailed as error:
+        if rich_block_limit(error.__cause__):
+            raise RichBlockLimit(str(error)) from error
+        raise
     record_sent(sent_ids, message_id)
     return message_id
 
@@ -1466,9 +1633,12 @@ async def ptb_send_rich(
     max_retries=5,
     verbosity=1,
     sent_ids=None,
+    reply_to=None,
 ):
     """Sends one rich message through the Bot API's sendRichMessage and returns its id."""
     api_kwargs = dict(chat_id=chat_id, rich_message=ptb_rich_message(markdown))
+    if reply_to is not None:
+        api_kwargs["reply_parameters"] = dict(message_id=reply_to)
     if not link_preview:
         api_kwargs["link_preview_options"] = dict(is_disabled=True)
 
@@ -1477,13 +1647,18 @@ async def ptb_send_rich(
         #: its generic do_api_request, which answers with the raw Message dict.
         return await bot.do_api_request("sendRichMessage", api_kwargs=api_kwargs)
 
-    sent = await ptb_retry(
-        call,
-        what=f"send a rich message to {chat_id}",
-        fatal_p=ptb_rejected_p,
-        max_retries=max_retries,
-        verbosity=verbosity,
-    )
+    try:
+        sent = await ptb_retry(
+            call,
+            what=f"send a rich message to {chat_id}",
+            fatal_p=ptb_rejected_p,
+            max_retries=max_retries,
+            verbosity=verbosity,
+        )
+    except SendFailed as error:
+        if rich_block_limit(error.__cause__):
+            raise RichBlockLimit(str(error)) from error
+        raise
     message_id = sent.get("message_id") if isinstance(sent, dict) else None
     if verbosity >= 2 and isinstance(sent, dict):
         #: The only way to see what the server made of the Markdown: a rich
@@ -1496,6 +1671,74 @@ async def ptb_send_rich(
         )
     record_sent(sent_ids, message_id)
     return message_id
+
+
+async def send_with_ptb(bot, receiver, message, mode, arguments, max_parts, verbosity, sent_ids):
+    source = arguments["<message>"]
+    files = arguments["--file"].copy()
+    if mode == "html":
+        sanitized = sanitize_telegram_html(message)
+        message = sanitized["html"]
+        files.extend(sanitized["image_files"])
+
+    async def send_part(part, reply_to):
+        if mode == "rich":
+            return await ptb_send_rich(
+                bot, receiver, markdown=part, reply_to=reply_to,
+                link_preview=arguments["--link-preview"], verbosity=verbosity,
+            )
+        kwargs = dict(chat_id=receiver, text=part, parse_mode=ptb_get_parse_mode(mode))
+        if reply_to is not None:
+            kwargs["reply_to_message_id"] = reply_to
+        return await ptb_retry(
+            lambda: bot.send_message(**kwargs), what=f"send a message to {receiver}",
+            fatal_p=ptb_rejected_p, verbosity=verbosity,
+        )
+
+    async def send_files(paths, caption, caption_mode, force_document, reply_to):
+        return await ptb_send_files(
+            bot, receiver, paths, caption, caption_mode, force_document, reply_to,
+            album=not arguments["--no-album"], verbosity=verbosity, sent_ids=sent_ids,
+        )
+
+    await send_sequence(
+        message, mode, send_part=send_part, send_files=send_files, files=files,
+        force_document=arguments["--force-document"], max_parts=max_parts,
+        sent_ids=sent_ids, bot_api=True, source=source,
+    )
+
+
+async def send_with_telethon(client, receiver, message, mode, arguments, max_parts, verbosity, sent_ids, *, premium):
+    source = arguments["<message>"]
+    if mode == "html":
+        message = re.sub(r"(<(?:br|p)\s*/?>)", r"\1\n", message)
+
+    async def send_part(part, reply_to):
+        if mode == "rich":
+            return await telethon_send_rich(
+                client, receiver, rich_message=telethon_rich_message(part), reply_to=reply_to,
+                link_preview=arguments["--link-preview"], verbosity=verbosity,
+            )
+
+        async def op(peer):
+            return await client.send_message(
+                peer, part, parse_mode=None if mode == "none" else mode,
+                link_preview=arguments["--link-preview"], reply_to=reply_to,
+            )
+
+        return await telethon_peer_op(client, receiver, op, "send message", verbosity=verbosity)
+
+    async def send_files(paths, caption, caption_mode, force_document, reply_to):
+        return await telethon_send_files(
+            client, receiver, paths, caption, caption_mode, force_document, reply_to,
+            album=not arguments["--no-album"], verbosity=verbosity, sent_ids=sent_ids,
+        )
+
+    await send_sequence(
+        message, mode, send_part=send_part, send_files=send_files, files=arguments["--file"],
+        force_document=arguments["--force-document"], max_parts=max_parts,
+        sent_ids=sent_ids, caption_limit=4096 if premium else 1024, source=source,
+    )
 
 
 async def tsend(arguments):
@@ -1516,30 +1759,28 @@ async def tsend(arguments):
     #: None unless asked for, so the send paths skip the bookkeeping.
     sent_ids = [] if arguments.get("--print-ids") else None
 
-    parse_mode_str = arguments.get("--parse-mode", "markdown")
+    parse_mode_str = (arguments.get("--parse-mode") or "md").strip().lower()
+    if parse_mode_str == "markdown":
+        parse_mode_str = "md"
     rich_p = parse_mode_rich_p(parse_mode_str)
+    receiver = p2int(arguments["<receiver>"])
     message = None
+    max_parts = None
     if edit_mode:
         if rich_p:
-            message = rich_markdown_check(arguments["<message>"])
+            message = rich_markdown_check(arguments["<message>"], editing=True)
         else:
             message = edit_text_check(arguments["<message>"])
     elif not (poll_mode or delete_mode):
-        arguments["<message>"] = str(arguments["<message>"])
-        message = arguments["<message>"]
-        if rich_p:
-            if arguments["--file"]:
-                raise SystemExit(
-                    "--parse-mode=rich cannot be combined with --file: a rich message "
-                    "carries no attachments. Send the files with a separate tsend call."
-                )
-            message = rich_markdown_check(message)
+        if parse_mode_str not in ("md", "html", "none", "rich"):
+            raise SystemExit(f"Unknown parse mode: {parse_mode_str}.")
+        max_parts = max_parts_check(arguments.get("--max-parts"))
+        message = str(arguments["<message>"])
+        message = rich_markdown_check(message) if rich_p else message.strip()
 
-    #: Built before locking and connecting, so a Telethon without rich messages
-    #: fails at once.
     telethon_rich = None
     if rich_p and message is not None and backend != 2:
-        telethon_rich = telethon_rich_message(message)
+        telethon_rich = telethon_rich_message(message if edit_mode else "")
 
     lock_timeout = float(arguments.get("--lock-timeout") or 10)
     lock_path = arguments.get("--lock-path")
@@ -1581,48 +1822,11 @@ async def tsend(arguments):
                         verbosity=verbosity,
                         rich_markdown=(message if rich_p else None),
                     )
-                elif rich_p:
-                    await ptb_send_rich(
-                        bot,
-                        p2int(arguments["<receiver>"]),
-                        markdown=message,
-                        link_preview=arguments["--link-preview"],
-                        verbosity=verbosity,
-                        sent_ids=sent_ids,
-                    )
                 else:
-                    parse_mode = ptb_get_parse_mode(parse_mode_str)
-
-                    # ic(parse_mode_str)
-                    if parse_mode_str == "html":
-                        #: Sanitize the message to contain only HTML tags supported by Telegram
-                        res = sanitize_telegram_html(message)
-                        message = res["html"]
-                        for img_file in res["image_files"]:
-                            arguments["--file"].append(
-                                img_file
-                            )  # Add saved images to the list of files to send
-
-                        # ic(message)
-
-                    if arguments["--file"]:
-                        await ptb_send_files_v1(
-                            bot,
-                            arguments,
-                            message=message,
-                            parse_mode=parse_mode,
-                            verbosity=verbosity,
-                            sent_ids=sent_ids,
-                        )
-                    else:
-                        await ptb_send(
-                            bot,
-                            chat_id=p2int(arguments["<receiver>"]),
-                            message=message,
-                            parse_mode=parse_mode,
-                            verbosity=verbosity,
-                            sent_ids=sent_ids,
-                        )
+                    await send_with_ptb(
+                        bot, receiver, message, parse_mode_str, arguments,
+                        max_parts, verbosity, sent_ids,
+                    )
         else:  #: Telethon backend
             from telethon import TelegramClient
 
@@ -1643,7 +1847,8 @@ async def tsend(arguments):
             client = TelegramClient(**client_params)
 
             await client.connect()
-            if await client.get_me() is None:
+            me = await client.get_me()
+            if me is None:
                 #: Only log in when the session is not already authorized. This
                 #: mirrors Telethon's own `start` (client/auth.py), minus its
                 #: warning when an authorized user session is handed a bot
@@ -1655,6 +1860,7 @@ async def tsend(arguments):
 
                 else:
                     await client.start()
+                me = await client.get_me()
 
             try:
                 if poll_mode:
@@ -1688,38 +1894,11 @@ async def tsend(arguments):
                         verbosity=verbosity,
                         rich_message=telethon_rich,
                     )
-                elif telethon_rich is not None:
-                    await telethon_send_rich(
-                        client,
-                        p2int(arguments["<receiver>"]),
-                        rich_message=telethon_rich,
-                        link_preview=arguments["--link-preview"],
-                        verbosity=verbosity,
-                        sent_ids=sent_ids,
-                    )
                 else:
-                    # print(arguments)
-                    if parse_mode_str == "html":
-                        arguments["<message>"] = re.sub(
-                            r"(<(br|p)\s*/?>)", r"\1" + "\n", arguments["<message>"]
-                        )
-
-                    elif parse_mode_str == "none":
-                        parse_mode_str = None
-                        #: Disabling default formatting
-                        #: [[https://docs.telethon.dev/en/stable/modules/client.html#telethon.client.messageparse.MessageParseMethods.parse_mode][TelegramClient — Telethon 1.36.0 documentation]]
-
-                    await discreet_send(
-                        client,
-                        p2int(arguments["<receiver>"]),
-                        arguments["<message>"],
-                        file=(arguments["--file"] or None),
-                        force_document=arguments["--force-document"],
-                        parse_mode=parse_mode_str,
-                        link_preview=arguments["--link-preview"],
-                        album_mode=(not arguments["--no-album"]),
-                        verbosity=verbosity,
-                        sent_ids=sent_ids,
+                    await send_with_telethon(
+                        client, receiver, message, parse_mode_str, arguments,
+                        max_parts, verbosity, sent_ids,
+                        premium=bool(getattr(me, "premium", False)),
                     )
 
             finally:
@@ -1739,9 +1918,9 @@ async def tsend(arguments):
                 verbose_p=False,
             )
 
-    if sent_ids is not None:
-        for message_id in sent_ids:
-            print(message_id)
+        if sent_ids is not None:
+            for message_id in sent_ids:
+                print(message_id)
 
 
 def parse_tsend(argv):

@@ -1,4 +1,4 @@
-"""Unit tests for tsend's rich messages, with fake Telegram clients.
+"""Unit tests for tsend, with fake Telegram clients.
 
 Run: python3 -m pytest python/telegram-send/test_tsend.py -q -p no:cacheprovider
 
@@ -90,11 +90,12 @@ def test_rich_markdown_check_rejects_empty(ts):
         ts.rich_markdown_check(" \n\t\n")
 
 
-def test_rich_markdown_check_limit(ts):
+def test_rich_markdown_check_limits_only_edits(ts):
     limit = ts.RICH_MESSAGE_MAX_CHARS
-    assert len(ts.rich_markdown_check("x" * limit)) == limit
-    with pytest.raises(SystemExit, match=f"{limit + 1}/{limit}.*--parse-mode=md"):
-        ts.rich_markdown_check("x" * (limit + 1))
+    assert len(ts.rich_markdown_check("x" * (limit + 1))) == limit + 1
+    assert len(ts.rich_markdown_check("x" * limit, editing=True)) == limit
+    with pytest.raises(SystemExit, match=f"{limit + 1}/{limit}.*edit"):
+        ts.rich_markdown_check("x" * (limit + 1), editing=True)
 
 
 def test_telethon_rich_message_names_the_fix_when_missing(ts):
@@ -222,17 +223,31 @@ class FakeTelethonSession:
     def __init__(self, **kwargs):
         self.kwargs = kwargs
         self.requests = []
+        self.calls = []
         FakeTelethonSession.instances.append(self)
 
     async def connect(self):
         pass
 
+    premium = False
+
     async def get_me(self):
-        return pytypes.SimpleNamespace(bot=True)
+        return pytypes.SimpleNamespace(bot=not self.premium, premium=self.premium)
 
     async def __call__(self, request):
         self.requests.append(request)
-        return tl_types.UpdateShortSentMessage(id=77, pts=1, pts_count=1, date=None)
+        return tl_types.UpdateShortSentMessage(id=76 + len(self.requests), pts=1, pts_count=1, date=None)
+
+    async def send_message(self, receiver, text, **kwargs):
+        self.calls.append(("send_message", dict(text=text, **kwargs)))
+        return pytypes.SimpleNamespace(id=100 + len(self.calls))
+
+    async def send_file(self, receiver, file, **kwargs):
+        files = file if isinstance(file, list) else [file]
+        self.calls.append(("send_file", dict(
+            files=[(Path(path).name, Path(path).read_bytes()) for path in files], **kwargs,
+        )))
+        return pytypes.SimpleNamespace(id=100 + len(self.calls))
 
     def disconnect(self):
         return None
@@ -265,20 +280,6 @@ def test_tsend_telethon_rich_fails_before_connecting(ts, fake_telethon):
     assert fake_telethon.instances == []
 
 
-def test_tsend_rich_rejects_files_before_connecting(ts, fake_telethon):
-    argv = ["--parse-mode=rich", "--file=a.png", "--", "123", "x"]
-    with pytest.raises(SystemExit, match="--file"):
-        run(ts.tsend(arguments(ts, argv)))
-    assert fake_telethon.instances == []
-
-
-def test_tsend_rich_rejects_long_text_before_connecting(ts, fake_telethon):
-    text = "x" * (ts.RICH_MESSAGE_MAX_CHARS + 1)
-    with pytest.raises(SystemExit, match="too long"):
-        run(ts.tsend(arguments(ts, ["--parse-mode=rich", "--", "123", text])))
-    assert fake_telethon.instances == []
-
-
 #: Bot API backend
 
 
@@ -304,6 +305,15 @@ class FakeBot:
 
     async def do_api_request(self, endpoint, api_kwargs=None, return_type=None):
         return await self._answer(endpoint, dict(api_kwargs or {}))
+
+    async def send_message(self, **kwargs):
+        return await self._answer("send_message", kwargs)
+
+    async def send_document(self, **kwargs):
+        return await self._answer("send_document", kwargs)
+
+    async def send_media_group(self, **kwargs):
+        return await self._answer("send_media_group", kwargs)
 
     async def edit_message_text(self, **kwargs):
         return await self._answer("edit_message_text", kwargs)
@@ -500,3 +510,262 @@ def test_ptb_edit_rich_wire_format(ts, no_backoff):
     assert "text" not in parameters and "parse_mode" not in parameters
     assert json.loads(parameters["rich_message"]) == dict(markdown="## new")
     assert (parameters["chat_id"], parameters["message_id"]) == ("1", "9")
+
+
+def test_split_prefers_paragraph_then_line_then_space(ts):
+    assert ts.split_message("abc\n\ndef\nxyz", "none", char_limit=10) == ["abc\n\n", "def\nxyz"]
+    assert ts.split_message("abc\ndef xyz", "none", char_limit=9) == ["abc\n", "def xyz"]
+    assert ts.split_message("abc def", "none", char_limit=6) == ["abc ", "def"]
+    assert ts.split_message("abcdef", "none", char_limit=4) == ["abcd", "ef"]
+
+
+@pytest.mark.parametrize("mode", ["md", "html", "none", "rich"])
+def test_split_reopens_oversized_code_fence(ts, mode):
+    lines = ["123456789", "234567890", "345678901", "456789012"]
+    text = "```python\n" + "\n".join(lines) + "\n```"
+    parts = ts.split_message(text, mode, char_limit=32)
+    assert len(parts) > 1
+    assert all(part.startswith("```python\n") and part.endswith("\n```") for part in parts)
+    assert [line for part in parts for line in part.splitlines()[1:-1]] == lines
+
+
+@pytest.mark.parametrize("block", [
+    "| one | two |\n| --- | --- |\n| 1 | 2 |",
+    "<details>\n<summary>Title</summary>\n\nBody goes here.\n</details>",
+    "$$\na + b\n\nc + d\n$$",
+    "- Lead line\n  continuation of the same item",
+])
+def test_split_preserves_a_whole_block_that_fits(ts, block):
+    prefix = "p" * 47 + "\n\n"
+    suffix = "\n\n" + "s" * 55
+    assert ts.split_message(prefix + block + suffix, "rich", char_limit=65) == [
+        prefix, block + "\n\n", suffix[2:],
+    ]
+
+
+def test_split_repeats_table_header_only_when_table_needs_splitting(ts):
+    header = "| a | b |\n| --- | --- |\n"
+    rows = [f"| {i} | {i} |\n" for i in range(10)]
+    parts = ts.split_message(header + "".join(rows), "rich", char_limit=46)
+    assert len(parts) > 1
+    assert all(part.startswith(header) and len(part) <= 46 for part in parts)
+    assert "".join(part[len(header):] for part in parts) == "".join(rows)
+
+
+@pytest.mark.parametrize("mode,bot_api,entity", [
+    ("md", False, "[a link](https://example.com)"),
+    ("md", False, "**bold span**"),
+    ("md", True, "*bold span*"),
+    ("md", True, "`inline code`"),
+    ("html", True, '<a href="https://example.com"><b>a link</b></a>'),
+])
+def test_split_keeps_entities_intact_and_measures_rendered_text(ts, mode, bot_api, entity):
+    prefix = "x" * 18 + "\n"
+    suffix = "\n" + "y" * 17
+    parts = ts.split_message(prefix + entity + suffix, mode, bot_api=bot_api, char_limit=23)
+    assert parts[0] == prefix
+    assert parts[1] == entity + "\n"
+    assert "".join(parts) == prefix + entity + suffix
+
+
+def test_split_uses_displayed_text_for_long_link_urls(ts):
+    url = "https://example.com/" + "x" * 4000
+    for mode, text in [("md", f"[label]({url})"), ("html", f'<a href="{url}">label</a>')]:
+        assert ts.split_message(text, mode, char_limit=5) == [text]
+
+
+def test_split_balances_an_oversized_classic_html_span(ts):
+    parts = ts.split_message("<b><i>abc def ghi</i></b>", "html", char_limit=5)
+    assert parts == ["<b><i>abc </i></b>", "<b><i>def </i></b>", "<b><i>ghi</i></b>"]
+
+
+def test_split_estimates_rich_list_items_and_table_rows(ts):
+    text = "| a | b |\n| --- | --- |\n" + "| 1 | 2 |\n" * 260 + "\n" + "- an item\n" * 260
+    parts = ts.split_message(text, "rich")
+    assert len(parts) == 2
+    assert "".join(parts) == text
+    assert all(len(ts._message_structure(part, "rich", False)[2]) <= 500 for part in parts)
+
+
+def test_max_parts_flag_overrides_environment(ts, monkeypatch):
+    monkeypatch.delenv("TSEND_MAX_PARTS", raising=False)
+    assert ts.max_parts_check(None) == 3
+    monkeypatch.setenv("TSEND_MAX_PARTS", "2")
+    assert ts.max_parts_check(None) == 2
+    args = arguments(ts, ["--max-parts=0", "--", "123", "text"])
+    assert ts.max_parts_check(args["--max-parts"]) == 0
+    for invalid in ["-1", "some"]:
+        with pytest.raises(SystemExit, match="non-negative integer"):
+            ts.max_parts_check(invalid)
+
+
+@pytest.mark.parametrize("mode,suffix,limit", [
+    ("none", "txt", 4000), ("md", "md", 4000), ("html", "html", 4000), ("rich", "md", 32768),
+])
+def test_bot_api_cap_uploads_original_text_once(ts, fake_ptb, mode, suffix, limit, capsys):
+    bot = fake_ptb(pytypes.SimpleNamespace(message_id=7))
+    text = "x" * (limit + 1)
+    argv = [f"--parse-mode={mode}", "--max-parts=1", "--print-ids", "--", "123", text]
+    run(ts.tsend(arguments(ts, argv)))
+    ((method, kwargs),) = bot.calls
+    assert method == "send_document" and kwargs["document"].filename == f"message.{suffix}"
+    assert kwargs["document"].input_file_content == text.encode()
+    assert "too long" in kwargs["caption"] and kwargs["parse_mode"] is None
+    assert capsys.readouterr().out.split() == ["7"]
+
+
+@pytest.mark.parametrize("mode,limit", [("md", 4000), ("html", 4000), ("none", 4000), ("rich", 32768)])
+def test_bot_api_unlimited_parts_reply_in_order(ts, fake_ptb, monkeypatch, mode, limit, capsys):
+    monkeypatch.setenv("TSEND_MAX_PARTS", "1")
+    if mode == "rich":
+        bot = fake_ptb(dict(message_id=11), dict(message_id=12))
+    else:
+        bot = fake_ptb(pytypes.SimpleNamespace(message_id=11), pytypes.SimpleNamespace(message_id=12))
+    text = "x" * (limit + 1)
+    argv = [f"--parse-mode={mode}", "--max-parts=0", "--print-ids", "--", "123", text]
+    run(ts.tsend(arguments(ts, argv)))
+    (_, first), (_, second) = bot.calls
+    if mode == "rich":
+        assert first["rich_message"]["markdown"] + second["rich_message"]["markdown"] == text
+        assert second["reply_parameters"] == dict(message_id=11)
+    else:
+        assert first["text"] + second["text"] == text
+        assert second["reply_to_message_id"] == 11
+    assert capsys.readouterr().out.split() == ["11", "12"]
+
+
+@pytest.mark.parametrize("cap", [1, 3])
+def test_bot_api_rich_block_error_splits_or_falls_back(ts, fake_ptb, no_backoff, cap, capsys):
+    rejection = bad_request("Bad Request: too many blocks")
+    if cap == 3:
+        bot = fake_ptb(rejection, dict(message_id=41), dict(message_id=42))
+    else:
+        bot = fake_ptb(rejection, pytypes.SimpleNamespace(message_id=43))
+    text = "# First\n\n# Second"
+    argv = ["--parse-mode=rich", f"--max-parts={cap}", "--print-ids", "--", "123", text]
+    run(ts.tsend(arguments(ts, argv)))
+    assert bot.calls[0][1]["rich_message"]["markdown"] == text
+    if cap == 3:
+        assert [call[1]["rich_message"]["markdown"] for call in bot.calls[1:]] == ["# First\n\n", "# Second"]
+        assert bot.calls[2][1]["reply_parameters"] == dict(message_id=41)
+        assert capsys.readouterr().out.split() == ["41", "42"]
+    else:
+        method, kwargs = bot.calls[1]
+        assert method == "send_document" and kwargs["document"].input_file_content == text.encode()
+        assert capsys.readouterr().out.split() == ["43"]
+    assert not no_backoff
+
+
+@needs_rich_telethon
+def test_telethon_rich_split_and_files_reply_to_last_part(ts, fake_telethon, tmp_path, capsys):
+    path = tmp_path / "attachment.txt"
+    path.write_text("attachment")
+    text = "x" * (ts.RICH_MESSAGE_MAX_CHARS + 1)
+    argv = ["--parse-mode=rich", f"--file={path}", "--print-ids", "--", "123", text]
+    run(ts.tsend(arguments(ts, argv)))
+    (client,) = fake_telethon.instances
+    first, second = client.requests
+    assert first.reply_to is None and second.reply_to.reply_to_msg_id == 77
+    assert first.rich_message.markdown + second.rich_message.markdown == text
+    ((method, kwargs),) = client.calls
+    assert method == "send_file" and kwargs["reply_to"] == 78 and kwargs["caption"] is None
+    assert capsys.readouterr().out.split() == ["77", "78", "101"]
+
+
+@needs_rich_telethon
+def test_telethon_rich_block_error_retries_smaller_parts(ts, fake_telethon, monkeypatch, no_backoff):
+    send = fake_telethon.__call__
+
+    async def reject_first(self, request):
+        if not self.requests:
+            self.requests.append(request)
+            raise tl_errors.BadRequestError(request, "RICH_MESSAGE_TOO_MANY_BLOCKS")
+        return await send(self, request)
+
+    monkeypatch.setattr(fake_telethon, "__call__", reject_first)
+    run(ts.tsend(arguments(ts, ["--parse-mode=rich", "--", "123", "First\n\nSecond"])))
+    (client,) = fake_telethon.instances
+    original, first, second = client.requests
+    assert original.reply_to is None and first.reply_to is None
+    assert first.rich_message.markdown + second.rich_message.markdown == original.rich_message.markdown
+    assert second.reply_to.reply_to_msg_id == 78
+    assert not no_backoff
+
+
+@pytest.mark.parametrize("premium", [False, True])
+def test_telethon_caption_uses_account_limit(ts, fake_telethon, monkeypatch, tmp_path, premium):
+    monkeypatch.setattr(fake_telethon, "premium", premium)
+    path = tmp_path / "attachment.txt"
+    path.write_text("attachment")
+    text = "x" * 1500
+    run(ts.tsend(arguments(ts, [f"--file={path}", "--", "123", text])))
+    calls = fake_telethon.instances[0].calls
+    if premium:
+        ((method, kwargs),) = calls
+        assert method == "send_file" and kwargs["caption"] == text
+    else:
+        assert [method for method, _ in calls] == ["send_message", "send_file"]
+        assert calls[1][1]["reply_to"] == 101 and calls[1][1]["caption"] is None
+
+
+@pytest.mark.parametrize("mode", ["none", "rich"])
+def test_bot_api_sends_files_after_text(ts, fake_ptb, tmp_path, mode, capsys):
+    first = dict(message_id=9) if mode == "rich" else pytypes.SimpleNamespace(message_id=9)
+    bot = fake_ptb(first, (pytypes.SimpleNamespace(message_id=10), pytypes.SimpleNamespace(message_id=11)))
+    path = tmp_path / "attachment.txt"
+    path.write_text("attachment")
+    text = "x" * (1025 if mode == "none" else 1)
+    argv = [f"--parse-mode={mode}", f"--file={path}", f"--file={path}", "--print-ids", "--", "123", text]
+    run(ts.tsend(arguments(ts, argv)))
+    method, kwargs = bot.calls[-1]
+    assert method == "send_media_group" and kwargs["reply_to_message_id"] == 9
+    assert kwargs["caption"] is None and len(kwargs["media"]) == 2
+    assert capsys.readouterr().out.split() == ["9", "10", "11"]
+
+
+def test_split_keeps_an_html_character_reference_whole(ts):
+    assert ts.split_message("xx&amp;zzz", "html", char_limit=3) == ["xx&amp;", "zzz"]
+
+
+def test_retry_over_cap_keeps_already_sent_prefix_and_uploads_full_source(ts, fake_ptb, capsys):
+    bot = fake_ptb(dict(message_id=7), bad_request("Too many blocks"), pytypes.SimpleNamespace(message_id=8))
+    text = "x" * (ts.RICH_MESSAGE_MAX_CHARS - 2) + "\n\n# First\n\n# Second"
+    argv = ["--parse-mode=rich", "--max-parts=2", "--print-ids", "--", "123", text]
+    run(ts.tsend(arguments(ts, argv)))
+    assert bot.calls[1][1]["reply_parameters"] == dict(message_id=7)
+    method, kwargs = bot.calls[2]
+    assert method == "send_document" and kwargs["reply_to_message_id"] == 7
+    assert kwargs["document"].input_file_content == text.encode()
+    assert capsys.readouterr().out.split() == ["7", "8"]
+
+
+def test_split_reopens_oversized_details_at_a_line_break(ts):
+    body = "first line of content\nsecond line of content\nthird line of content\n"
+    parts = ts.split_message("<details>\n" + body + "</details>", "rich", char_limit=49)
+    assert [part.removeprefix("<details>\n").removesuffix("</details>") for part in parts] == body.splitlines(keepends=True)
+    assert all(len(part) <= 49 for part in parts)
+
+
+def test_split_reopens_a_long_bold_span_without_delimiter_whitespace(ts):
+    assert ts.split_message("**abc def ghi**", "rich", char_limit=9) == ["**abc**", "**def**", "**ghi**"]
+
+
+def test_telethon_default_cap_sends_one_file_for_four_parts(ts, fake_telethon, monkeypatch, capsys):
+    monkeypatch.delenv("TSEND_MAX_PARTS", raising=False)
+    text = "x" * (3 * ts.CLASSIC_MESSAGE_MAX_CHARS + 1)
+    argv = ["--parse-mode=none", "--print-ids", "--", "123", text]
+    run(ts.tsend(arguments(ts, argv)))
+    ((method, kwargs),) = fake_telethon.instances[0].calls
+    assert method == "send_file" and kwargs["files"] == [("message.txt", text.encode())]
+    assert kwargs["force_document"] and "too long" in kwargs["caption"]
+    assert capsys.readouterr().out.split() == ["101"]
+
+
+def test_bot_api_short_classic_caption_uses_rendered_length(ts, fake_ptb, tmp_path):
+    path = tmp_path / "attachment.txt"
+    path.write_text("attachment")
+    text = '<a href="https://example.com/' + "x" * 1024 + '">label</a>'
+    bot = fake_ptb(pytypes.SimpleNamespace(message_id=7))
+    run(ts.tsend(arguments(ts, ["--parse-mode=html", f"--file={path}", "--", "123", text])))
+    ((method, kwargs),) = bot.calls
+    assert method == "send_document" and kwargs["caption"] == text

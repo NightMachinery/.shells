@@ -38,13 +38,35 @@ They all go through `tlg-main-run`, so nested helpers inherit the session too.
 it is unset the variants abort with an error naming the caller, rather than
 silently falling back to the bot session.
 
+## Long messages and attachments
+
+All parse modes split long text into a chain of replies. Classic text (`md`,
+`html`, `none`) uses 4000 characters per message after formatting. Rich text
+uses up to 32768 characters and an estimate of 500 blocks. The splitter
+prefers paragraph breaks, then line breaks and spaces. It keeps tables, lists,
+math, and `<details>` together when they fit and reopens long code fences in
+each part. If Telegram rejects a rich part for having too many blocks, tsend
+tries again with smaller parts.
+
+`--max-parts N` controls when tsend uploads the complete text as one file with
+a short caption. The default is three parts. Set `TSEND_MAX_PARTS` to change
+that default, or pass `--max-parts 0` to disable the cap. The fallback is
+`message.md` for Markdown and rich text, `message.html` for HTML, or
+`message.txt` for plain text.
+
+    tsend --max-parts=0 --parse-mode=md --print-ids -- someUser "$(< notes.md)"
+    tsend --parse-mode=rich --file=chart.png -- someUser "$(< notes.md)"
+
+With `--file`, classic text that fits the caption stays on the attachment.
+The caption limit is 1024 characters, or 4096 for a Premium Telethon account.
+Longer text and rich text are sent first, and the files reply to the last
+part. `--print-ids` writes one id per message, including uploaded files.
+
 ## Rich messages
 
 A **rich message** is the message kind Telegram added in Bot API 10.1 (MTProto
 layer 227), whose Markdown the server parses itself: headings, tables with
-alignment, task lists, LaTeX, footnotes and `<details>`. Below, **classic**
-means the formatting tsend always had, where Telethon or python-telegram-bot
-parse the text into entities before sending it.
+alignment, task lists, LaTeX, footnotes and `<details>`.
 
 `--parse-mode=rich` selects it, for sends and for the `edit` command:
 
@@ -72,25 +94,13 @@ parse the text into entities before sending it.
 
 ### Rules
 
-- **Limits.** A rich message holds at most 32768 characters and 500 blocks,
-  where nested blocks, list items and table rows each count. tsend checks the
-  length itself and exits 1 when it is exceeded; it never splits a rich
-  message, since a split can land inside a table or a code fence. Only the
-  server can count blocks, so that limit arrives as its error. For long text,
-  use the classic mode, which splits it and sends very long text as a file.
-- **No files.** `--file` with the rich mode is refused before anything is
-  sent. Send the files with a second call.
-- **Failures.** A rejection (Markdown the server will not take, too many
-  blocks, a missing right, no Premium) fails at once with the server's error.
-  Network errors are retried as for classic sends.
+- **Failures.** Network errors are retried. Rejections such as invalid Markdown,
+  a missing right, or no Premium surface the server's error immediately.
 - **Accounts.** Bots can send rich messages as they are. User accounts, such as
   the `-main` variants, need Premium.
-- **Ids.** `--print-ids` works as for classic sends. Telegram may answer a rich
-  send over MTProto with an `UpdateShortSentMessage`, which carries nothing but
-  the id, so tsend reads the id from the answer and never the content.
 - **Link previews** are off unless `--link-preview` is given, on both backends.
 - **Edits** take the whole new Markdown. Telegram never gives a rich message's
-  source back (reading one returns empty text), so there is nothing to patch.
+  source back. An edit replaces one message and is subject to that message's limits.
 - **Debugging.** With `-v`, a send says what Telegram answered. The Bot API
   backend also lists the blocks the server parsed the Markdown into, which is
   the only view of that there is.
@@ -108,7 +118,7 @@ form. Unlike [agfi:org2tlg], it unescapes nothing afterwards; those `sd`
 rewrites exist only because Telethon's Markdown parser shows backslash escapes
 verbatim, and in a rich table cell `\|` is load-bearing. It calls tsend once
 instead of [agfi:tsend-retry], because tsend already retries network errors and
-what remains (no rich support, text over the limit) would make an unlimited
+what remains (such as a backend without rich support) would make an unlimited
 retry hang. It also takes `tsend_opts`. A source block keeps its language; one
 without a language becomes an indented code block.
 
