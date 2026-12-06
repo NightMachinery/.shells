@@ -117,25 +117,26 @@ function nightsh-load-zshenv {
         #: default branch holds that day. zinit uses `ver' only when it clones a
         #: missing plugin: an existing checkout is loaded as it is and never
         #: moved at startup. To bump one, in its checkout: `git fetch', read
-        #: `git log -p HEAD..origin/HEAD', `git checkout <sha>', and put the sha
+        #: `git log -p HEAD..origin/HEAD', `git checkout <sha>' (the newest commit
+        #: at least 3 days old, per the install cooldown), and put the sha
         #: here. [agfi:zinit-pins-status] lists checkouts that differ from their pin.
-        typeset -g night_zinit_self_pin=64fa4aef3ae517afe5444b24df9603e9d1a77a55
+        typeset -g night_zinit_self_pin=d7b10fcab51ea034aa7df5d241604b3e6bf46449
         typeset -gA night_zinit_pins=(
             mattmc3/zman 7867b0826cafbacda18b2abbb2a48ce10f230159
-            mafredri/zsh-async 3ba6e2d1ea874bfb6badb8522ab86c1ae272923d
-            zdharma-continuum/zui d0f18c96ff4f349b1aca39783ed89cf130b75a28
-            zdharma-continuum/fast-syntax-highlighting 7c390ee3bfa8069b8519582399e0a67444e6ea61
-            sindresorhus/pure 47c0c881f0e7cfdb5eaccd335f52ad17b897c060
-            unixorn/git-extra-commands 0f12d6bccaeab2b000c18a3d46dcbfedcc5f3478
-            zsh-users/zsh-autosuggestions a411ef3e0992d4839f0732ebeb9823024afaaaa8
-            zsh-users/zsh-completions 59560d43a41ecdb915096ef01ed5f19e67232bce
-            MichaelAquilina/zsh-you-should-use 13c86356553b80e0e0cbf1ecf6d82cfa79751b5a
-            Aloxaf/fzf-tab ff0ef4e2ea6de7177f009c9b91082825d38b9b95
+            mafredri/zsh-async ee1d11b68c38dec24c22b1c51a45e8a815a79756
+            zdharma-continuum/zui 2af3eb45ecccbc603fb8372a87a1ae207abe8c64
+            zdharma-continuum/fast-syntax-highlighting 4672ad5dd9ad68a7effc1476d65afb7c584ce2b3
+            sindresorhus/pure cac55d0b531a0db72294c9bba9453dfa6374c59d
+            unixorn/git-extra-commands 346df454cbe3133a81b708892c9e7f44670fc7c7
+            zsh-users/zsh-autosuggestions 85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
+            zsh-users/zsh-completions ab4cad280b8297730be8637edb74e0d3efe4ef4b
+            MichaelAquilina/zsh-you-should-use 5f3d129864ee4505043d88c3486224f1d75b692e
+            Aloxaf/fzf-tab 24105b15714bfec37989ed5c5b6e60f572253019
         )
 
         function zinit-start() {
             if [[ ! -f $HOME/.zinit/bin/zinit.zsh ]]; then
-                print -P "%F{33}▓▒░ %F{220}Installing %F{33}DHARMA%F{220} Initiative Plugin Manager (%F{33}zdharma/zinit%F{220})…%f"
+                print -P "%F{33}▓▒░ %F{220}Installing %F{33}DHARMA%F{220} Initiative Plugin Manager (%F{33}zdharma-continuum/zinit%F{220})…%f"
                 command mkdir -p "$HOME/.zinit" && command chmod g-rwX "$HOME/.zinit"
                 command git clone https://github.com/zdharma-continuum/zinit "$HOME/.zinit/bin" && \
                     command git -C "$HOME/.zinit/bin" checkout --quiet "${night_zinit_self_pin}" && \
