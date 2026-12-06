@@ -25,6 +25,30 @@ Install BrishGarden as an isolated uv tool as described in
 [python-envs.md](python-envs.md). The old `setup.basic` and `setup_macOS.zsh`
 include large optional and obsolete installs; review them before running.
 
+## Security hardening
+
+The full list, shared with Linux hosts, is "Security hardening" in
+[setup/bootstrap/README.org](../setup/bootstrap/README.org). On a new Mac:
+
+- Install gitleaks into `~/.local/bin`. `brew install gitleaks` works where
+  Homebrew has bottles; on an older macOS without them, download the
+  `darwin_arm64` tarball from the gitleaks releases page and check it against
+  that release's checksums file with `shasum -a 256 -c` before unpacking.
+  Then run `night-git-hooks-install`, which installs the secret-scanning
+  pre-commit hook and the pinned post-pull hooks for `vcsh night.sh` and
+  `~/doom.d`. Bypass one commit with `--no-verify`.
+- Set `gpg.program` to the absolute path of this Mac's gpg in the untracked
+  `~/.gitconfig.local`, for example
+  `git config --file ~/.gitconfig.local gpg.program /opt/homebrew/bin/gpg`.
+  A Mac that signs commits with SSH does not need it.
+- Use Homebrew's git, not Apple's 2.39, which the shared
+  `safe.bareRepository = explicit` setting stops inside `.git` directories.
+- If the Mac has a second user account, run `chmod 700 ~`.
+- A new shell warns in one line when `sudo`, `ssh`, `gpg`, `git` or another
+  security-critical command resolves outside the system and Homebrew bin
+  directories. Check that a fresh interactive shell prints nothing.
+- Doom Emacs has its own list in `~/doom.d/bootstrap/README.org`.
+
 ## Hide desktop icons
 
 On macOS 14 or later, run [agfi:finder-hide-desktop-icons]. It hides icons on

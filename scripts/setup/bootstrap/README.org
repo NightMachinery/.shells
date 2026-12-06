@@ -304,6 +304,83 @@ while this was written --- so:
   lenses and logs to everyone on the cluster.
 - =~/.night-bootstrap.env= is mode 600, since it carries the redis secret.
 
+* Security hardening
+@Opus5.5 [2026-12-06 Sun]
+
+What every new machine should have, Linux host or Mac (the Mac guide,
+[[NIGHTDIR:docs/macos-workstation.md][macos-workstation]], points here). Items marked /automatic/ come with the
+bootstrap or the shared dotfiles; check them anyway.
+
+- *Secret scan before each commit.* Install gitleaks into =~/.local/bin=:
+  =brew install gitleaks= where Homebrew has bottles; otherwise the release
+  tarball for the platform from =github.com/gitleaks/gitleaks/releases=,
+  checked against that release's =gitleaks_<version>_checksums.txt= with
+  =shasum -a 256 -c= before unpacking. Then run =night-git-hooks-install=
+  (=zsh -f ~/scripts/setup/hooks/install.zsh= before the shell works). It puts
+  [[NIGHTDIR:setup/hooks/pre-commit-gitleaks.zsh][pre-commit-gitleaks.zsh]] in the hooks of =vcsh night.sh= and =~/doom.d=.
+  The hook scans only the staged changes, under =git commit= and
+  =git commit-own= alike, and blocks a commit with a finding. Without
+  gitleaks it falls back to a small built-in pattern check and says so on
+  every commit. A false positive gets =gitleaks:allow= in a comment on its
+  line; to commit anyway once, =--no-verify=.
+- *Pinned git hooks.* The same installer copies the post-pull hooks into each
+  repository's own hooks directory instead of linking to the work tree, so a
+  pull cannot change what runs right after it. ~/doom.d's post-merge and
+  post-rewrite reload Emacs only when every pulled commit has a good, fully
+  trusted signature, and otherwise print the command to reload by hand. Re-run
+  the installer after changing a hook source; it shows the diff, and
+  =night-git-hooks-install --check= lists stale copies. Stage 30 installs
+  night.sh's hooks (/automatic/); doom.d's need the command.
+- *zinit pins* (/automatic/). =~/.zshenv= pins zinit and every plugin to a
+  commit (=night_zinit_self_pin=, =night_zinit_pins=), so a fresh host clones
+  those commits rather than whatever the authors' default branches hold that
+  day. Existing checkouts are never moved at startup. To bump one plugin: in
+  its checkout run =git fetch=, read =git log -p HEAD..origin/HEAD=, then
+  =git checkout <sha>= and put that sha in =night_zinit_pins=. Do not run
+  =zinit update= for this, since it skips the reading. =zinit-pins-status=
+  lists checkouts that differ from their pins.
+- *Git safety settings* (/automatic/, in the shared gitconfig):
+  =safe.bareRepository = explicit= (an embedded bare repository in a clone or
+  archive is ignored unless named with =--git-dir=; vcsh sets =GIT_DIR=, so it
+  is unaffected) and =transfer.fsckObjects = true= (malformed objects are
+  rejected on fetch). The prompt no longer fetches in the background
+  (=PURE_GIT_PULL=0=). Use Homebrew's or Linuxbrew's git: Apple's git 2.39
+  refuses to work inside a repository's =.git= directory under the first
+  setting.
+- *Per-machine =gpg.program=.* Git signs through whichever =gpg= comes first
+  in =PATH= unless told otherwise, and about a hundred user-writable
+  directories come first. Set the absolute path in =~/.gitconfig.local=,
+  which the shared =~/.gitconfig= includes last and which is never tracked:
+  #+begin_src sh :eval never
+  git config --file ~/.gitconfig.local gpg.program /opt/homebrew/bin/gpg   #: mb2
+  git config --file ~/.gitconfig.local gpg.program /home/linuxbrew/.linuxbrew/bin/gpg   #: a Linuxbrew host
+  #+end_src
+  Pick the path =command -v gpg= shows, after checking it is in a system or
+  package-manager directory. A Mac that signs with SSH instead does not need
+  it. Never put it in the shared gitconfig: the path differs per machine.
+- *Startup guard* (/automatic/). An interactive shell prints one line when
+  =sudo=, =su=, =ssh=, =ssh-add=, =gpg=, =git=, =security=, =passwd= or =login=
+  resolves outside the system and package-manager bin directories
+  ([agfi:h-night-path-guard] in =~/.zshrc=). Find out what put the file
+  there before anything else. A shim kept on purpose (today =~/bin/git= and
+  =~/bin/ssh=) goes in the guard's =shims= list. =sudo= itself is an alias
+  for =/usr/bin/sudo= wherever that exists.
+- *A private home on a machine other people can log into.* =chmod 700 ~=
+  on a Mac with a second account, or a server with other users. On an NFS
+  home with root_squash (the CIS cluster) keep the site's 711 instead: sshd
+  may then fail to read =~/.ssh/authorized_keys=, and private contents give
+  the same privacy.
+- *=umask 077= on shared hosts* (/automatic/ when =NIGHT_MULTIUSER=y=):
+  written into =~/.night-bootstrap.env= by stage 00, so new files are 600 and
+  new directories 700.
+- *An owned, 700 local cache* (/automatic/). The driver refuses to run if
+  =NIGHT_LOCAL_CACHE= exists but belongs to another user, which matters for
+  its default under a shared =/tmp= or =/var/tmp=, and makes it mode 700
+  otherwise. Downloaded installers go to fresh =mktemp -d= directories,
+  never to fixed names.
+- *Doom Emacs* has its own list (package lockfile, trusted roots, TLS, LLM
+  senders): [[DOOMDIR:bootstrap/README.org::*Security hardening][doom.d bootstrap, Security hardening]].
+
 * Doom is not set up here
 Stage 50 installs a working =emacs= and then *delegates* to
 =~/doom.d/bootstrap/install.sh=. Doom setup is not specific to this bootstrap
