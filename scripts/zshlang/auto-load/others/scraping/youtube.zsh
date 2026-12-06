@@ -36,7 +36,25 @@ aliassafe ymp3-playlist='ymp3 --yes-playlist'
 # `-f best` to download single file
 ##
 function yt-dlp-update {
-    reval-ecgray pip-install "yt-dlp[default,curl-cffi]"
+    : "usage: yt-dlp-update
+Update yt-dlp to the newest release at least yt_dlp_update_cooldown_days (7)
+days old. Under deus, the latest."
+    #: youtube-dl runs this on every use, so it takes the same release
+    #: cooldown as chronic-update; see docs/install-cooldown.md.
+    #: pip-install goes through `uv pip'; plain pip has no --exclude-newer,
+    #: so without uv this skips rather than take an unvetted release.
+    local cooldown_days="${yt_dlp_update_cooldown_days:-7}"
+    local cutoff
+    cutoff="$(install-cooldown-cutoff "${cooldown_days}")" @RET
+    local opts=()
+    if [[ -n "${cutoff}" ]] ; then
+        if ! isdefined-cmd uv ; then
+            ecgray "$0: skipped; plain pip cannot apply the ${cooldown_days}-day cooldown (deus to force)"
+            return 0
+        fi
+        opts=(--exclude-newer "${cutoff}")
+    fi
+    reval-ecgray pip-install "${opts[@]}" "yt-dlp[default,curl-cffi]"
 }
 
 function youtube-dl {

@@ -42,10 +42,18 @@ Its cooldown is `chronic_update_cooldown_days` (default 7):
 - pip packages and yt-dlp: `--exclude-newer <cutoff>` through
   [agfi:pip-install], which runs `uv pip`. On a host without uv, pip-install
   falls back to pip, which has no such option, and gets no cooldown.
-- yt-dlp: the [agfi:youtube-dl] function still updates yt-dlp to the latest
-  release each time it runs (`youtube_dl_autoupdate_p=n` turns that off).
+- yt-dlp outside chronic-update: see the next section.
 - brew has no cooldown; `brew update` only refreshes formula metadata, but
   servers also run `brew upgrade`.
+
+## youtube-dl: seven days, on every use
+
+The [agfi:youtube-dl] function updates yt-dlp each time it runs, through
+[agfi:yt-dlp-update] (`youtube_dl_autoupdate_p=n` turns that off). It takes
+the newest release at least `yt_dlp_update_cooldown_days` (default 7) days
+old, with `--exclude-newer` through pip-install, as chronic-update does. On a
+host without uv it skips the update instead of taking the latest. `deus
+youtube-dl ...` or `deus yt-dlp-update` takes the latest.
 
 ## codex-install: three days, from GitHub
 
