@@ -108,6 +108,19 @@ if test -e "${HOME}/html-reports/Caddyfile" ; then
     lilf-pages-tunnel-start
 fi
 ##
+#: open-webui (llm.lilf.ir), reachable only through its own Cloudflare tunnel, behind a
+#: Cloudflare Access application that admits the owner alone. The container publishes
+#: on 127.0.0.1:3000 only, and the serve-dl Caddy no longer serves the name, so this
+#: tunnel is the one way in. A tunnel of its own, not the pages one, because the
+#: html-reports tooling generates and reinstalls that tunnel's config.
+#:
+#: The config (~/.cloudflared/llm.yml) and its credentials (<tunnel id>.json, mode 600)
+#: live on the host, not here. `retry` restarts the tunnel 5 s after any crash, as for
+#: cloudflared-pages; metrics: curl -s http://127.0.0.1:20251/metrics
+if test -e "${HOME}/.cloudflared/llm.yml" ; then
+    tmuxnewsh2 cloudflared-llm retry_sleep=5 retry "${commands[cloudflared]:-${HOME}/bin/cloudflared}" tunnel --config "${HOME}/.cloudflared/llm.yml" run
+fi
+##
 # launch-musicf.zsh
 ##
 chronic-all

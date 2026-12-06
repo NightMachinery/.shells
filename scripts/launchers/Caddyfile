@@ -48,10 +48,9 @@ files.lilf.ir, http://:8080 {
   }
 }
 
-llm.lilf.ir {
-  encode zstd gzip
-  reverse_proxy localhost:3000
-}
+#: llm.lilf.ir (open-webui on localhost:3000) is deliberately NOT served here: it is
+#: reachable only through its Cloudflare tunnel, behind an owner-only Access login
+#: (cloudflared-llm in launchers/various.zsh). A block here would bypass that login.
 
 # sg.lilf.ir {
 #   encode zstd gzip
