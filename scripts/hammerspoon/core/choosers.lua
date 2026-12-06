@@ -2,11 +2,24 @@
 function chis()
     -- https://www.hammerspoon.org/docs/hs.chooser.html
     -- @todo it'd probably be better if we put the URLs as `subtext`, and their titles as `text`. hs.chooser has this better than fzf.
+    --
+    -- The rows are browser history, so a page title or URL is untrusted text.
+    -- It reaches zsh only as a quoted argument (brishz_eval_pipeline_out_hs
+    -- and chisShellQuote), never through Lua's %q, which is not shell quoting:
+    -- a `$(...)' or backtick in a title would have run in the garden.
+    ---
+    local label = "chis"
+    local function chisOpen(text)
+        brishz_eval_pipeline_out_hs({{"chis_clean", text}, {"inargsf", "open"}}, function() end, label)
+    end
+    local function chisShellQuote(value)
+        return "'" .. value:gsub("'", "'\\''") .. "'"
+    end
     local tab = nil
     c = ChooserSearch.remote(function(x)
             if tab then tab:delete() end
             if not x then return end
-            brishz_eval_hs(("chis_clean %q | inargsf open"):format(x.text))
+            chisOpen(x.text)
     end)
     c:placeholderText("Search history ...")
     c:width(95)
@@ -16,13 +29,14 @@ function chis()
                              if not x then
                                  return
                              end
-                             brishz_eval_hs(("bell-lm-mhm ; chis_clean %q | inargsf open ; "):format(x.text))
+                             brishz_eval_hs("bell-lm-mhm", label)
+                             chisOpen(x.text)
     end)
     chis_first = true
     local timer
     c:choices(function()
             local q = c:query()
-            local cmd = ("chis_find %q"):format(q)
+            local cmd = "chis_find " .. chisShellQuote(q)
             if chis_first then
                 chis_first = false
                 cmd = "deus " .. cmd
