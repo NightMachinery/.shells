@@ -35,7 +35,8 @@ the false verdict spreads even to processes that have no tty at all.
 ## Fix 1: the prompt override
 
 `~/.zshrc`, right after `source-plugin sindresorhus/pure`, clears
-`prompt_pure_state[username]` and unsets `PROMPT_PURE_SSH_CONNECTION` unless
+`prompt_pure_state[username]` and `psvar[13]` (the flag pure uses since
+2026-02) and unsets `PROMPT_PURE_SSH_CONNECTION` unless
 `isSSH` is true, the shell is root, or it is inside a container. `isSSH` (in
 `zshlang/basic/ssh.zsh`) looks only at `SSH_CLIENT`, `SSH_TTY` and
 `SSH_CONNECTION`. Those are set by sshd and kept by mosh, so `isSSH` cannot be

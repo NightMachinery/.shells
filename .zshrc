@@ -357,9 +357,12 @@ function nightsh-load-zshrc() {
   #: utmpx rows of SSH sessions that died uncleanly, so a local tab reusing such
   #: a tty showed `user@host' and exported PROMPT_PURE_SSH_CONNECTION to its
   #: children. Trust only isSSH. See =~/scripts/docs/utmpx-stale-ssh.md=.
+  #: Pure since 2026-02 shows `user@host' when psvar[13] is set (once, at setup);
+  #: older pure read prompt_pure_state[username]. Clear both.
   if (( ${+prompt_pure_state} )) && ! isSSH && (( UID != 0 )) \
       && ! prompt_pure_is_inside_container ; then
     prompt_pure_state[username]=''
+    psvar[13]=''
     unset PROMPT_PURE_SSH_CONNECTION
   fi
 
