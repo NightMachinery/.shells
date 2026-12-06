@@ -37,7 +37,30 @@ function dl-named {
 ##
 function aaserver {
     mkdir -p ~/Downloads/aas/
-    aria2c --rpc-secret "$ARIA_SECRET" --enable-rpc --log-level debug -l ~/Downloads/aas/aria.log -d ~/Downloads/aas/ -D
+
+    #: aria2c takes the RPC secret only as an option, and `--rpc-secret' would
+    #: put it in argv, which `ps' shows to every local user. So it goes in a
+    #: config file instead: a 0600 copy of the usual one plus `rpc-secret',
+    #: deleted as soon as aria2c returns. With `-D' aria2c has parsed its
+    #: options and forked into the background by then.
+    local default_conf="${HOME}/.aria2/aria2.conf"
+    local conf
+    conf="$(command mktemp "${TMPDIR:-/tmp}/aaserver-conf.XXXXXX")" @RET
+    {
+        {
+            if test -r "${default_conf}" ; then
+                command cat -- "${default_conf}"
+                print
+            fi
+            if test -n "${ARIA_SECRET}" ; then
+                print -r -- "rpc-secret=${ARIA_SECRET}"
+            fi
+        } > "${conf}" @RET
+
+        aria2c --conf-path="${conf}" --enable-rpc --log-level debug -l ~/Downloads/aas/aria.log -d ~/Downloads/aas/ -D
+    } always {
+        command rm -f -- "${conf}"
+    }
 }
 
 function aac {
