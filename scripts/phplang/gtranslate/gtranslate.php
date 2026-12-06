@@ -8,6 +8,18 @@ use vielhuber\stringhelper\__;
 
 class GoogleTranslate
 {
+    // The key is the one Google's website translator widget sends. It is read
+    // from the environment so that no key literal sits in this public repo.
+    private function apiKey()
+    {
+        $key = getenv('GTRANSLATE_GOOGLE_API_KEY');
+        if ($key === false || $key === '') {
+            fwrite(STDERR, "gtranslate: GTRANSLATE_GOOGLE_API_KEY is not set\n");
+            exit(1);
+        }
+        return $key;
+    }
+
     function translate($string)
     {
         $string = $this->parseResultPre($string);
@@ -16,7 +28,7 @@ class GoogleTranslate
             'client' => 'te_lib',
             'format' => 'html',
             'v' => '1.0',
-            'key' => 'AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw',
+            'key' => $this->apiKey(),
             'logld' => 'vTE_20200210_00',
             'sl' => 'en',
             'tl' => 'fa',
