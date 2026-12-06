@@ -388,7 +388,10 @@ function org-beamer-export-to-pdf {
         tex="${f:r}.tex"
         command rm -f -- "${tex}"
         #: A failed export is silent and would otherwise leave the previous .tex to be compiled.
-        emc-eval "(with-current-buffer (find-file-noselect \"${f}\") (revert-buffer t t t) (org-beamer-export-to-latex))" > /dev/null
+        local f_q
+        #: Quoted, or a file name holding `"` would run the rest of it as elisp.
+        f_q="$(emc-quote "${f}")" @TRET
+        emc-eval "(with-current-buffer (find-file-noselect ${f_q}) (revert-buffer t t t) (org-beamer-export-to-latex))" > /dev/null
         if [[ ! -f "${tex}" ]] ; then
             ecerr "$0: Emacs did not export ${f}"
             ret=1

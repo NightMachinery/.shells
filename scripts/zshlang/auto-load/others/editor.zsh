@@ -22,8 +22,10 @@ function editor-open-adv {
                         cmd+="(tab-bar-close-other-tabs) " # @weirdFeature
                     fi
                 fi
-                cmd+="(find-file \"${files[$i]}\") "
-                if test -n "${linenumbers[$i]}" ; then
+                #: Quoted, or a file name holding `"` would end the string
+                #: and run the rest of the name as elisp.
+                cmd+="(find-file $(emc-quote "${files[$i]}")) " || return $?
+                if [[ "${linenumbers[$i]}" == <-> ]] ; then
                     cmd+="(goto-line ${linenumbers[$i]}) "
                 fi
                 ##
