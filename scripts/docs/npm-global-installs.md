@@ -135,23 +135,14 @@ In `./zshlang/auto-load/others/ins.zsh`:
 - [agfi:h-npm-install-report] lists every copy of a command on PATH, in PATH
   order, with its version.
 
-In `./zshlang/auto-load/others/codex.zsh`: [agfi:codex-install] uses the native
-installer; [agfi:codex-install-npm] and [agfi:codex-install-pnpm] remain explicit
-package-manager alternatives.
-
-`codex-install` leaves shell startup dotfiles untouched. The native
-[`install.sh`](https://chatgpt.com/codex/install.sh), inspected 2026-11-14,
-offers no option to disable profile edits. `CODEX_NON_INTERACTIVE=true` skips
-prompts but does not disable PATH edits. Even having the install directory on
-PATH does not prevent edits when the installer detects a conflicting managed
-installation. The wrapper downloads the script to a temporary file and removes
-its single `add_to_path` invocation before executing it. It refuses to run if
-the expected function definition or single invocation is missing. This depends
-on upstream keeping profile writes inside that function; review the wrapper
-when the installer changes. Native installation and release handling remain
-upstream's responsibility. Arguments such as `--release VERSION` are forwarded.
-Manage PATH in your own shell configuration. Existing profile blocks from
-earlier native installs are left untouched.
+In `./zshlang/auto-load/others/codex.zsh`: [agfi:codex-install] installs the
+native package from a GitHub release itself, with a three-day release cooldown
+and checksum verification, instead of running upstream's
+[`install.sh`](https://chatgpt.com/codex/install.sh); see
+[install-cooldown.md](install-cooldown.md). It never edits shell startup
+files, so manage PATH in your own shell configuration. Profile blocks left by
+earlier native installs are untouched. [agfi:codex-install-npm] and
+[agfi:codex-install-pnpm] remain explicit package-manager alternatives.
 
 In `./zshlang/auto-load/others/claude.zsh`: [agfi:claude-install] delegates to
 npm; [agfi:claude-install-npm] and [agfi:claude-install-pnpm] pick the engine

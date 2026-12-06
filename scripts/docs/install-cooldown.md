@@ -46,3 +46,30 @@ Its cooldown is `chronic_update_cooldown_days` (default 7):
   release each time it runs (`youtube_dl_autoupdate_p=n` turns that off).
 - brew has no cooldown; `brew update` only refreshes formula metadata, but
   servers also run `brew upgrade`.
+
+## codex-install: three days, from GitHub
+
+[agfi:codex-install] no longer runs `chatgpt.com/codex/install.sh`. It installs
+the same package to the same place itself: the newest stable `rust-v*` release
+of `openai/codex` published at least `codex_install_cooldown_days` (default 3)
+days ago, found through the GitHub API (`gh api` when it works, else curl with
+no token). The archive `codex-package-<target>.tar.gz` must match its line in
+the release's `codex-package_SHA256SUMS`, and that file must match the SHA-256
+digest GitHub reports for it; a release without the file falls back to the
+archive's own GitHub digest, with a warning, and one with neither is refused.
+So is an archive with absolute or `..` paths, or without the known layout
+(`codex-package.json`, `bin/codex`, `bin/codex-code-mode-host`,
+`codex-path/rg`).
+
+It unpacks into `~/.codex/packages/standalone/releases/<version>-<target>`,
+points `current` there, links `~/.local/bin/codex` (and
+`codex-code-mode-host` on macOS) through it, and takes install.sh's lock while
+it does. It does nothing when that version is already selected.
+`codex_install_dry_run_p=y` stops after the checksum and layout checks.
+
+Two differences from install.sh: it does not prune old releases (about 300M
+each; delete unused ones under `releases/` by hand), and it removes
+`auto-update-version`, as install.sh does for a pinned `--release`, which
+keeps Codex's own background updater from jumping to the newest release.
+
+[agfi:codex-m] still calls it once a day, and [agfi:chronic-update] once a week.

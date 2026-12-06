@@ -202,25 +202,318 @@ function codex-install-pnpm {
 }
 
 function codex-install {
-    #: The native installer has no opt-out for shell profile edits, including
-    #: in noninteractive mode. Remove its profile-update call before running;
-    #: refuse an unfamiliar script rather than execute it unmodified.
-    ensure-cmd curl perl sh @RET
-    local installer
-    installer="$(gmktemp)" @TRET
+    : "usage: codex-install
+Install the newest openai/codex release at least codex_install_cooldown_days (3) days old."
+    #: Installs what chatgpt.com/codex/install.sh installs, where it installs
+    #: it, without running that script: the GitHub release's
+    #: codex-package-<target>.tar.gz, unpacked into
+    #: $CODEX_HOME/packages/standalone/releases/<version>-<target>, selected
+    #: through the `current' link there, and linked from ~/.local/bin/codex
+    #: (and codex-code-mode-host on macOS). Shell profiles are not touched.
+    #:
+    #: Only stable `rust-v*' releases published at least
+    #: codex_install_cooldown_days ago are candidates; `deus codex-install'
+    #: takes the latest stable one. See docs/install-cooldown.md. The archive
+    #: must match its line in the release's codex-package_SHA256SUMS, whose
+    #: own digest must match GitHub's asset digest; without that file, the
+    #: archive's GitHub asset digest is used, and with neither it refuses.
+    #: A release whose archive does not look like the known package layout
+    #: is refused as well. codex_install_dry_run_p=y stops after verifying.
+    #:
+    #: Unlike install.sh, it does not prune old releases (about 300M each),
+    #: and it removes auto-update-version, as install.sh does for a pinned
+    #: --release, so Codex's own background updater stays off.
+    local cooldown_days="${codex_install_cooldown_days:-3}"
+    local dry_run_p="${codex_install_dry_run_p:-n}"
+    local codex_home="${CODEX_HOME:-${HOME}/.codex}"
+    local bin_dir="${CODEX_INSTALL_DIR:-${HOME}/.local/bin}"
+    local root="${codex_home}/packages/standalone"
+    local releases_dir="${root}/releases"
+    local current_link="${root}/current"
+    ensure-cmd curl jq tar perl @RET
+
+    local target cutoff
+    target="$(h-codex-vendor-target)" @TRET
+    cutoff="$(install-cooldown-cutoff "${cooldown_days}")" @TRET
+
+    local -a rel
+    rel=( "${(@f)$(h-codex-release-pick "${cutoff}" "${target}")}" ) @TRET
+    local tag="${rel[1]}" published="${rel[2]}" package_digest="${rel[3]}" sums_digest="${rel[4]}"
+    local version="${tag#rust-v}"
+    local release_name="${version}-${target}"
+    local release_dir="${releases_dir}/${release_name}"
+    local package_asset="codex-package-${target}.tar.gz" sums_asset="codex-package_SHA256SUMS"
+
+    local installed=''
+    installed="$(h-codex-binary-version "${current_link}/bin/codex")" || installed=''
+    ecgray "$0: candidate ${version} (published ${published}, cutoff ${cutoff:-none: deus}); installed ${installed:-none}"
+    if [[ "${installed}" == "${version}" ]] &&
+        [[ "${current_link:A}" == "${release_dir:A}" ]] &&
+        h-codex-release-dir-ok "${release_dir}" "${version}" "${target}" ; then
+        ecgray "$0: up to date"
+        return 0
+    fi
+
+    local tmp lock_fd='' staging=''
+    tmp="$(gmktemp -d)" @TRET
     {
+        local base="https://github.com/openai/codex/releases/download/${tag}"
+        local package="${tmp}/${package_asset}" sums="${tmp}/${sums_asset}"
         reval-ecgray $proxyenv command curl --fail --silent --show-error --location \
-            https://chatgpt.com/codex/install.sh --output "${installer}" @RET
-        command perl -0777 -i -pe '
-            my $calls = s/^add_to_path$/step "Shell profile edits skipped; manage PATH yourself."/mg;
-            die "codex-install: unexpected native installer; refusing to run\n"
-                unless $calls == 1 && /^add_to_path\(\) \{/m;
-            s/step "\$BIN_DIR is already on PATH"/step "Ensure \$BIN_DIR is on PATH; shell profiles were left untouched."/g;
-        ' "${installer}" @RET
-        CODEX_NON_INTERACTIVE=true command sh "${installer}" "$@"
+            "${base}/${package_asset}" --output "${package}" @RET
+
+        local expected=''
+        if [[ -n "${sums_digest}" ]] ; then
+            reval-ecgray $proxyenv command curl --fail --silent --show-error --location \
+                "${base}/${sums_asset}" --output "${sums}" @RET
+            if [[ "$(h-codex-sha256 "${sums}")" != "${sums_digest}" ]] ; then
+                ecerr "$0: ${sums_asset} does not match its GitHub digest; refusing"
+                return 1
+            fi
+            expected="$(command perl -sane 'print $F[0] if $F[1] eq $asset && $F[0] =~ /\A[0-9a-f]{64}\z/' \
+                -- -asset="${package_asset}" "${sums}")" @TRET
+            if [[ -z "${expected}" ]] ; then
+                ecerr "$0: ${sums_asset} has no line for ${package_asset}; refusing"
+                return 1
+            fi
+        elif [[ -n "${package_digest}" ]] ; then
+            ecerr "$0: release ${tag} has no ${sums_asset}; checking GitHub's asset digest instead"
+            expected="${package_digest}"
+        else
+            ecerr "$0: release ${tag} publishes no checksum for ${package_asset}; refusing"
+            return 1
+        fi
+
+        local actual
+        actual="$(h-codex-sha256 "${package}")" @TRET
+        if [[ "${actual}" != "${expected}" ]] ||
+            { [[ -n "${package_digest}" ]] && [[ "${actual}" != "${package_digest}" ]] } ; then
+            ecerr "$0: ${package_asset} checksum mismatch; refusing (expected ${expected}, GitHub ${package_digest:-none}, got ${actual})"
+            return 1
+        fi
+        ecgray "$0: ${package_asset} sha256 verified: ${actual}"
+
+        #: Structure sanity check: relative paths only, and the known layout.
+        local -a entries
+        entries=( "${(@f)$(command tar -tzf "${package}")}" ) @TRET
+        local e
+        for e in "${entries[@]}" ; do
+            if [[ "${e}" == /* || "/${e}/" == */../* ]] ; then
+                ecerr "$0: unsafe path in archive: ${e}; refusing"
+                return 1
+            fi
+        done
+        for e in codex-package.json bin/codex bin/codex-code-mode-host codex-path/rg ; do
+            if (( ! ${entries[(I)(./|)${e}]} )) ; then
+                ecerr "$0: ${package_asset} lacks ${e}; unfamiliar layout, refusing"
+                return 1
+            fi
+        done
+
+        if bool "${dry_run_p}" ; then
+            ecgray "$0: dry run; would install ${release_name}"
+            return 0
+        fi
+
+        assert command mkdir -p "${releases_dir}" "${bin_dir}" @RET
+        h-codex-install-lock "${root}/install.lock" @RET
+        lock_fd="${REPLY}"
+
+        if ! h-codex-release-dir-ok "${release_dir}" "${version}" "${target}" ; then
+            staging="${releases_dir}/.staging.${release_name}.$$"
+            command rm -rf -- "${staging}"
+            assert command mkdir -p "${staging}" @RET
+            assert command tar -xzf "${package}" -C "${staging}" @RET
+            assert command chmod 0755 "${staging}/bin/codex" "${staging}/bin/codex-code-mode-host" \
+                "${staging}/codex-path/rg" @RET
+            for e in codex-resources/bwrap bin/codex-exec-server ; do
+                if [[ -f "${staging}/${e}" ]] ; then
+                    assert command chmod 0755 "${staging}/${e}" @RET
+                fi
+            done
+            assert command ln -sf bin/codex "${staging}/codex" @RET
+            command rm -rf -- "${release_dir}"
+            assert command mv "${staging}" "${release_dir}" @RET
+            staging=''
+        fi
+        if ! h-codex-release-dir-ok "${release_dir}" "${version}" "${target}" ; then
+            ecerr "$0: ${release_dir} is incomplete or does not report version ${version}"
+            return 1
+        fi
+
+        local previous_dir="${current_link:A}"
+        h-codex-symlink-replace "${current_link}" "${release_dir}" "${root}/.current.$$" @RET
+        #: install.sh's record of what it selected, which its pruning reads.
+        local selection_id
+        selection_id="$(LC_ALL=C command stat -c '%d %i %.9Z' "${current_link}" 2>/dev/null ||
+            LC_ALL=C command stat -f '%d %i %Fc' "${current_link}")" || selection_id=''
+        if [[ -n "${selection_id}" ]] ; then
+            print -r -- "${release_name}"$'\n'"${previous_dir:t}"$'\n'"${selection_id}" >| "${root}/selection-history.tmp.$$" &&
+                command mv -f "${root}/selection-history.tmp.$$" "${root}/selection-history"
+        fi
+        command rm -f -- "${root}/auto-update-version"
+
+        h-codex-symlink-replace "${bin_dir}/codex" "${current_link}/bin/codex" "${bin_dir}/.codex.$$" @RET
+        if isDarwin ; then
+            h-codex-symlink-replace "${bin_dir}/codex-code-mode-host" \
+                "${current_link}/bin/codex-code-mode-host" "${bin_dir}/.codex.$$" @RET
+        fi
+
+        local now
+        now="$(h-codex-binary-version "${bin_dir}/codex")" @TRET
+        ecbold "$0: Codex CLI ${now} installed (was ${installed:-none})"
     } always {
-        command rm -f -- "${installer}"
+        if [[ -n "${lock_fd}" ]] ; then
+            h-codex-install-unlock "${lock_fd}"
+        fi
+        if [[ -n "${staging}" ]] ; then
+            command rm -rf -- "${staging}"
+        fi
+        command rm -rf -- "${tmp}"
     }
+}
+
+function h-codex-release-pick {
+    : "usage: h-codex-release-pick <cutoff> <target>
+Print the tag, publication time, package digest and SHA256SUMS digest of the
+newest stable Codex release published by <cutoff> (any time if empty)."
+    local cutoff="${1}" target="${2}"
+    assert-args target @RET
+
+    local page json found
+    for page in {1..5} ; do
+        json="$(h-github-api-get "repos/openai/codex/releases?per_page=100&page=${page}")" @TRET
+        found="$(print -r -- "${json}" | command jq -r --arg cutoff "${cutoff}" \
+            --arg pkg "codex-package-${target}.tar.gz" --arg sums "codex-package_SHA256SUMS" '
+            def digest($name): [.assets[] | select(.name == $name) | (.digest // "")][0] // ""
+                | sub("^sha256:"; "");
+            [ .[] | select(.draft == false and .prerelease == false
+                    and (.tag_name | startswith("rust-v"))
+                    and ($cutoff == "" or .published_at <= $cutoff)
+                    and ([.assets[].name] | index($pkg) != null)) ]
+            | sort_by(.published_at) | last // empty
+            | .tag_name, .published_at, digest($pkg), digest($sums)')" @TRET
+        if [[ -n "${found}" ]] ; then
+            print -r -- "${found}"
+            return 0
+        fi
+        if [[ "$(print -r -- "${json}" | command jq 'length')" != 100 ]] ; then
+            break
+        fi
+    done
+    ecerr "$0: no stable Codex release for ${target} published by ${cutoff:-now}"
+    return 1
+}
+
+function h-github-api-get {
+    : "usage: h-github-api-get <api-path>
+Print a GitHub REST API response, through gh when it works, else curl without a token."
+    local api_path="${1}"
+    assert-args api_path @RET
+
+    local out
+    if isdefined-cmd gh && out="$(command gh api "${api_path}" 2>/dev/null)" ; then
+        print -r -- "${out}"
+        return 0
+    fi
+    $proxyenv command curl --fail --silent --show-error --location \
+        --header 'Accept: application/vnd.github+json' "https://api.github.com/${api_path}"
+}
+
+function h-codex-vendor-target {
+    : "usage: h-codex-vendor-target
+Print the Rust target of this machine's Codex package, as install.sh picks it."
+    local os arch
+    case "$(command uname -s)" in
+        (Darwin) os=darwin ;;
+        (Linux) os=linux ;;
+        (*) ecerr "$0: unsupported OS" ; return 1 ;;
+    esac
+    case "$(command uname -m)" in
+        (x86_64|amd64) arch=x86_64 ;;
+        (arm64|aarch64) arch=aarch64 ;;
+        (*) ecerr "$0: unsupported architecture" ; return 1 ;;
+    esac
+    if [[ "${os}" == darwin && "${arch}" == x86_64 ]] &&
+        [[ "$(command sysctl -n sysctl.proc_translated 2>/dev/null)" == 1 ]] ; then
+        arch=aarch64
+    fi
+    if [[ "${os}" == darwin ]] ; then
+        print -r -- "${arch}-apple-darwin"
+    else
+        print -r -- "${arch}-unknown-linux-musl"
+    fi
+}
+
+function h-codex-sha256 {
+    command perl -MDigest::SHA -e 'print Digest::SHA->new(256)->addfile($ARGV[0])->hexdigest' -- "${1}"
+}
+
+function h-codex-binary-version {
+    : "usage: h-codex-binary-version <codex-binary>"
+    local bin="${1}"
+    [[ -x "${bin}" ]] || return 1
+    local out
+    out="$("${bin}" --version 2>/dev/null)" || return 1
+    local -a lines=( "${(@f)out}" )
+    out="${lines[1]##* }"
+    [[ -n "${out}" ]] || return 1
+    print -r -- "${out}"
+}
+
+function h-codex-release-dir-ok {
+    : "usage: h-codex-release-dir-ok <dir> <version> <target>
+Succeed when <dir> holds a complete package release of <version>, as install.sh checks it."
+    local dir="${1}" version="${2}" target="${3}"
+    [[ -d "${dir}" && "${dir:t}" == "${version}-${target}" ]] || return 1
+    [[ -f "${dir}/codex-package.json" && -x "${dir}/bin/codex" && -x "${dir}/bin/codex-code-mode-host" &&
+        -x "${dir}/codex" && -x "${dir}/codex-path/rg" ]] || return 1
+    if command grep -Eq '"execServer"[[:space:]]*:' "${dir}/codex-package.json" ; then
+        [[ -x "${dir}/bin/codex-exec-server" ]] || return 1
+    fi
+    if [[ "${target}" == *linux* ]] ; then
+        [[ -x "${dir}/codex-resources/bwrap" ]] || return 1
+    fi
+    [[ "$(h-codex-binary-version "${dir}/bin/codex")" == "${version}" ]]
+}
+
+function h-codex-symlink-replace {
+    : "usage: h-codex-symlink-replace <link> <target> <tmp-link>
+Point <link> at <target> by renaming a new link over it."
+    local link="${1}" link_target="${2}" tmp_link="${3}"
+    command rm -f -- "${tmp_link}"
+    command ln -s "${link_target}" "${tmp_link}" || return $?
+    #: GNU mv -T, BSD mv -h: replace the link itself, not what it points to.
+    command mv -Tf "${tmp_link}" "${link}" 2>/dev/null && return 0
+    command mv -hf "${tmp_link}" "${link}" 2>/dev/null && return 0
+    command rm -f -- "${link}"
+    command mv -f "${tmp_link}" "${link}"
+}
+
+function h-codex-install-lock {
+    : "usage: h-codex-install-lock <lock-file>
+Take install.sh's lock; REPLY gets the fd for h-codex-install-unlock."
+    #: install.sh locks with lockf on macOS (an fcntl lock, as zsystem flock
+    #: takes) and with flock(1) on Linux.
+    local lock_file="${1}" fd
+    : >> "${lock_file}" || return $?
+    if isDarwin ; then
+        zmodload zsh/system
+        zsystem flock -t 600 -f fd "${lock_file}" || return $?
+    else
+        exec {fd}>>"${lock_file}" || return $?
+        command flock -w 600 "${fd}" || { exec {fd}>&- ; return 1 }
+    fi
+    REPLY="${fd}"
+}
+
+function h-codex-install-unlock {
+    local fd="${1}"
+    if isDarwin ; then
+        zsystem flock -u "${fd}"
+    else
+        exec {fd}>&-
+    fi
 }
 ##
 function codex-clean-text {
