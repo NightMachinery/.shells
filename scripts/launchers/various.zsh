@@ -74,9 +74,11 @@ tmuxnew betterborg_llm_chat "dash -c 'cd $(gq $borgdir) && borg_session=session_
 tmuxnewsh2 deluged deluged -d --ui-interface='127.0.0.1'
 tmuxnewsh2 deluge-web deluge-web -d --interface='127.0.0.1' --port='8666' --loglevel=info
 ##
-tmuxnew email-aggregator-bot zsh -c "API_TOKEN=${emailaggbot_api_token} DATABASE_NAME=~/mail_gather_database.db mail-gather-bot"
+#: The tokens are expanded inside the pane (single quotes), where ~/.zshenv has
+#: loaded them, so they never appear in tmux's start command or in any argv.
+tmuxnew email-aggregator-bot zsh -c 'API_TOKEN="${emailaggbot_api_token}" DATABASE_NAME=~/mail_gather_database.db exec mail-gather-bot'
 ##
-tmuxnew feed_updater1 env TSEND_TOKEN="${TSEND_TOKEN}" TSEND_BACKEND="${TSEND_BACKEND}" "${commands[python]}" "${commands[feed_updater1.py]}"
+tmuxnew feed_updater1 zsh -c 'TSEND_TOKEN="${TSEND_TOKEN}" TSEND_BACKEND="${TSEND_BACKEND}" exec "${commands[python]}" "${commands[feed_updater1.py]}"'
 ##
 #: The html-reports pages site. Two processes, both required, neither useful alone:
 #:
