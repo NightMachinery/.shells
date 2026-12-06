@@ -252,6 +252,9 @@ Lists each pinned zinit plugin whose checkout is missing or not at its pin."
         function kitty-fix-path() {
             preexec_functions[$preexec_functions[(i)kitty-fix-path]]=()
             source ~/.shared.sh
+            if (( ${+functions[h-night-path-guard]} )) ; then
+                h-night-path-guard
+            fi
         }
         preexec_functions+=kitty-fix-path
     fi

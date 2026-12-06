@@ -727,6 +727,49 @@ function nightsh-load-zshrc() {
   ##
   # psource ~/.xsh # @futureCron remove me if unused
   ###
+  function h-night-path-guard {
+    : "Warns in one line when a security-critical command resolves outside the system bin dirs."
+    #: About a hundred user-writable directories come before /usr/bin in PATH,
+    #: so a package that drops a `sudo' or `gpg' into one of them would win in
+    #: every shell. Detection only: nothing is blocked. Forks nothing:
+    #: `whence -p' and `=cmd' stop at the first hit, while reading $commands
+    #: would hash all of PATH.
+    #: A shim we keep on purpose is allowed only while it resolves to the same
+    #: file as the command of the same name in an allowed directory: today
+    #: ~/bin/git (Homebrew's git) and ~/bin/ssh (/usr/bin/ssh, ahead of
+    #: Homebrew's). See "Security hardening" in setup/bootstrap/README.org.
+    emulate -L zsh
+    local -a allowed_dirs=( /usr/bin /bin /usr/sbin /sbin /opt/homebrew/bin /usr/local/bin /home/linuxbrew/.linuxbrew/bin )
+    local -a shims=( "${HOME}/bin/git" "${HOME}/bin/ssh" )
+    local -a found bad=()
+    local cmd p d ok candidate
+    for cmd in sudo su ssh ssh-add gpg git security passwd login ; do
+      whence -p -- "${cmd}" > /dev/null || continue
+      found=( =${cmd} )
+      p="${found[1]}"
+      (( ${allowed_dirs[(Ie)${p:h}]} )) && continue
+      ok=''
+      if (( ${shims[(Ie)${p}]} )) ; then
+        for d in "${allowed_dirs[@]}" ; do
+          candidate="${d}/${cmd}"
+          if [[ -e "${candidate}" && "${p:A}" == "${candidate:A}" ]] ; then
+            ok=y
+            break
+          fi
+        done
+      fi
+      [[ -n "${ok}" ]] || bad+=( "${cmd}=${p}" )
+    done
+    if (( ${#bad} )) ; then
+      print -ru2 -- "night: security-critical command outside the system bin dirs: ${bad[*]} (see 'Security hardening' in ~/scripts/setup/bootstrap/README.org)"
+    fi
+  }
+  #: Kitty fixes PATH just before the first command ([agfi:kitty-fix-path]),
+  #: which runs the guard itself after the fix.
+  if ! (( ${preexec_functions[(Ie)kitty-fix-path]} )) ; then
+    h-night-path-guard
+  fi
+  ###
   rcLoaded='loading' # Do NOT export this, or `exec zsh` will inherit it
   zsh-defer typeset -g rcLoaded='yes'
 
