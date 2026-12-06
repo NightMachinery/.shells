@@ -75,6 +75,17 @@ function nightsh-load-zshenv {
     # export disable_malice=''
     export disable_malice='y'
     export NIGHT_PERSONAL=y
+    ##
+    #: Run sudo by absolute path where it is there, so a `sudo' dropped into
+    #: one of the user-writable PATH directories ahead of /usr/bin cannot
+    #: capture the password. Defined before the library loads, so its
+    #: functions get the path too. A plain alias (no trailing space): `sudo
+    #: -kA cmd' and SUDO_ASKPASS behave as before. `command sudo' still
+    #: searches PATH; [agfi:h-night-path-guard] warns if that ever differs.
+    if [[ -x /usr/bin/sudo ]] ; then
+        alias sudo=/usr/bin/sudo
+    fi
+    ##
 
     source "$HOME/scripts/zshlang/load-first.zsh"
     typeset -g NIGHT_NO_EXPENSIVE
