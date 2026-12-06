@@ -13,6 +13,7 @@ For interactive tab, bookmark and history search, press **Cmd+.** in Brave.
 It searches the last tab list from this browser session while Brave refreshes it.
 Hold Cmd and tap N or M to move through tabs by recency. Each tap starts a
 switch as soon as possible. Reversing can cancel steps still waiting to run.
+The optional [Brave Cycle app](../hammerspoon/docs/browser-shortcuts.md#standalone-brave-cycle) can own Cmd+N/M and keep tab order itself.
 See the [Hammerspoon browser shortcuts](../hammerspoon/docs/browser-shortcuts.md).
 
 ## The generic layer

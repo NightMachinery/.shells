@@ -106,7 +106,7 @@ Run [agfi:finder-hide-desktop-icons] to hide desktop icons without restarting Fi
 
 In Brave, press =Cmd+.= to search tabs, bookmarks and history. Cached tabs are
 searchable as soon as the chooser opens, even after a long pause. See the
-[[NIGHTDIR:hammerspoon/docs/browser-shortcuts.md][browser shortcuts]] for other browsers and search actions.
+[[NIGHTDIR:hammerspoon/docs/browser-shortcuts.md][browser shortcuts]] for other browsers, search actions and the optional standalone Swift app for =Cmd+N/M=.
 
 =~/.hammerspoon/init.lua= points at =./hammerspoon/boot.lua=. Lua files in
 =./hammerspoon/auto-load/= are loaded alphabetically.

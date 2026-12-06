@@ -1,6 +1,6 @@
 -- Per-browser controller, sharing chooser and submission behavior.
 return function(browser)
-local M={version="2.1.0",browser=browser,hotkeys={}}
+local M={version="2.2.0",browser=browser,hotkeys={}}
 local bundleID = browser.bundleID
 local log = hs.logger.new("browser-shortcuts", "warning")
 
@@ -174,16 +174,30 @@ local function schedule(action)
     end)
 end
 
+-- The helper writes both PIDs after its event tap and Automation access are
+-- ready. Validate the running app as a crash can leave an old marker on disk.
+local function hasSwiftCycle(app)
+    local file=io.open(os.getenv("HOME") .. "/Library/Caches/org.nightmachinery.BraveCycle/ready","r")
+    if not file then return false end
+    local owner,target=file:read("*n","*n")
+    file:close()
+    if not owner or target~=app:pid() then return false end
+    local helper=hs.application.applicationForPID(owner)
+    return helper and helper:bundleID()=="org.nightmachinery.BraveCycle"
+end
+
 function M.sync()
-    local active = braveInFront() ~= nil
+    local app = braveInFront()
+    local active = app ~= nil
+    local external = active and nativeCycle and hasSwiftCycle(app)
     if active~=M.wasActive then
         M.wasActive=active
         if active and M.tabRecency then M.tabRecency.watch() end
         if not active and M.tabRecency then M.tabRecency.finish() end
     end
-    if not active and nativeCycle then nativeCycle.cancel() end
+    if (not active or external) and nativeCycle then nativeCycle.cancel() end
     for _, binding in ipairs(M.hotkeys) do
-        if active then
+        if active and not (external and (binding==M.older or binding==M.newer)) then
             if not binding:enable() then unavailable("could not register a browser hotkey") end
         else
             binding:disable()
@@ -195,6 +209,7 @@ function M.stop()
     M.finishRecency()
     if nativeCycle then nativeCycle.cancel() end
     if M.flags then M.flags:stop() end
+    if M.ownerWatcher then M.ownerWatcher:stop() end
     if M.tabRecency then M.tabRecency.stop() end
     if M.transport then M.transport.stop() end
     if M.bitwarden then M.bitwarden.stop() end
@@ -269,12 +284,13 @@ M.bitwarden = dofile(nightdir .. "/hammerspoon/brave/bitwarden.lua")({
     unavailable = unavailable, clearError = function() M.lastError=nil end,
 })
 
+M.older = hs.hotkey.new({"cmd"}, "n", function() M.recency(1) end)
+M.newer = hs.hotkey.new({"cmd"}, "m", function() M.recency(-1) end)
 M.hotkeys = {
     hs.hotkey.new({"cmd"}, "b", function() schedule(function() M.finishRecency(); M.bitwarden.open() end) end),
     hs.hotkey.new({"cmd", "fn"}, "left", function() schedule(function() M.history(-1) end) end),
     hs.hotkey.new({"cmd", "fn"}, "right", function() schedule(function() M.history(1) end) end),
-    hs.hotkey.new({"cmd"}, "n", function() M.recency(1) end),
-    hs.hotkey.new({"cmd"}, "m", function() M.recency(-1) end),
+    M.older, M.newer,
     hs.hotkey.new({"cmd", "fn"}, "up", function() schedule(function() M.finishRecency(); M.tabs.step(-1) end) end),
     hs.hotkey.new({"cmd", "fn"}, "down", function() schedule(function() M.finishRecency(); M.tabs.step(1) end) end),
     hs.hotkey.new({"cmd"}, "/", function() schedule(M.newTab) end),
@@ -293,6 +309,9 @@ M.flags = hs.eventtap.new({hs.eventtap.event.types.flagsChanged}, function(event
     if (key==54 or key==55) and not event:getFlags().cmd then M.finishRecency() end
     return false
 end):start()
+if nativeCycle then
+    M.ownerWatcher=hs.distributednotifications.new(M.sync,"org.nightmachinery.BraveCycle.ready"):start()
+end
 M.sync()
 return M
 end

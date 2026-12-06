@@ -37,6 +37,66 @@ Shift+Enter uses Google, Cmd+Enter ChatGPT, Alt+Enter Gemini Neon High,
 Ctrl+Enter Claude, and Ctrl+Shift+Enter Google Web. Tab replacement options are
 captured before deferred submission.
 
+## Standalone Brave Cycle
+
+Brave Cycle is an optional macOS app for Cmd+N/M in Brave. It works with
+Hammerspoon quit. With both apps running, Hammerspoon gives up just these two
+shortcuts once the Swift app has a working keyboard event tap and permission
+to control Brave. Quitting Brave Cycle from its ⇄ menu restores the bindings.
+Starting the app is the opt-in. Building it installs no login item or extension.
+
+From the scripts directory, build it once and open it when you want to try it:
+
+```sh
+macos/brave-cycle/build.sh
+open "$HOME/Applications/Brave Cycle.app"
+```
+
+Allow Accessibility for the app, reopen it if prompted, then focus Brave
+and allow Automation. The app is ad-hoc signed by default. To use your own
+signing identity, set `BRAVE_CYCLE_SIGN_IDENTITY` before building. For an
+update, quit the app, build to a fresh destination and replace the old copy.
+To check permissions and read just the current tab count from a shell:
+
+```sh
+"$HOME/Applications/Brave Cycle.app/Contents/MacOS/BraveCycle" --check
+```
+
+Each Cmd hold freezes the window's order, starting at its active tab. The
+first N immediately queues a switch. NNN visits three other tabs when at
+least four are available. NNMM returns to the start in a stable window.
+Only opposite steps still waiting to run cancel. Releasing Cmd records
+the final selection. Observed tabs precede unvisited tabs, which follow
+strip order. The app keeps the order in memory for the Brave process.
+
+The app reads IDs on a worker queue after focus changes, mouse clicks and
+browser shortcuts. Typing ordinary text and leaving Brave idle schedule no
+periodic reads. Several changes within 35 ms may yield only the last
+selection. A tab activated by browser automation can also escape observation.
+Each switch checks the expected front window, active tab and target ID.
+A missed observation can trigger a fresh snapshot. Closing or moving a tab
+mid-cycle can end that gesture. Brave's scripting API selects by index, so a
+simultaneous strip mutation can still race a switch; the app checks the
+active ID after the write.
+
+For off-screen regression and timing checks, compile each test separately
+from the repository root. The headless test launches a disposable child
+profile and uses only its four tabs. With existing input permissions,
+`--input` also feeds synthetic key events into the production keyboard callback,
+checks the active ID after each switch, and samples idle CPU and wakeups in
+the test process with the event tap attached to the child. Physical keyboard
+routing and compositor paint require a desktop test.
+
+```sh
+src=macos/brave-cycle
+xcrun swiftc -O "$src/Cycle.swift" "$src/tests/main.swift" -o "$TMPDIR/brave-cycle-unit"
+"$TMPDIR/brave-cycle-unit"
+xcrun swiftc -O "$src/Cycle.swift" "$src/Brave.swift" "$src/tests/transport/main.swift" -o "$TMPDIR/brave-cycle-events"
+"$TMPDIR/brave-cycle-events"
+xcrun swiftc -O "$src/Cycle.swift" "$src/Brave.swift" "$src/Keys.swift" "$src/tests/headless/main.swift" -o "$TMPDIR/brave-cycle-headless"
+"$TMPDIR/brave-cycle-headless" --input
+```
+
 ## Native adapters and safety limits
 
 Chrome/Edge share Chromium's scripting dictionary and stable tab IDs with Brave.
