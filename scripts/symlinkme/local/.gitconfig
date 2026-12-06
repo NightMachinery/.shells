@@ -46,6 +46,10 @@
 	# Use a bare repository only when named with --git-dir or GIT_DIR (vcsh sets GIT_DIR).
 	# Stops an embedded bare repo in a clone or archive from running its config on `cd`.
 	bareRepository = explicit
+[transfer]
+	# Check every fetched and received object. A repo with old malformed objects then
+	# refuses to clone; for one trusted clone use `git -c transfer.fsckObjects=false clone ...`.
+	fsckObjects = true
 [url "ssh://git@github.com/"]
 	insteadOf = https://github.com/
 # [url "ssh://git@bitbucket.org/"]
