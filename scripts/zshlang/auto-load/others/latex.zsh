@@ -310,11 +310,40 @@ function pdflatex-m {
 }
 @opts-setprefix pdflatex-m latex
 
+function h-latex-shell-escape-opts {
+    : "usage: h-latex-shell-escape-opts <tex file>
+Sets reply to (-shell-escape) when night_latex_shell_escape is true, else to ()."
+    #: `-shell-escape' lets `\write18' in the document run any shell command,
+    #: so compiling an org file or deck someone else wrote would run their
+    #: code. It is off unless `night_latex_shell_escape=y'. minted (which our
+    #: org export uses for source blocks) needs it, so a document that loads
+    #: minted fails without it; we say so instead of leaving it to the log.
+    #: For Emacs's exports, set the variable in the BrishGarden shell, since
+    #: those compile there through [agfi:h-pdflatex-emacs-async].
+    local shell_escape_p="${night_latex_shell_escape:-n}"
+    local f="${1}"
+
+    reply=()
+    if bool "${shell_escape_p}" ; then
+        reply=(-shell-escape)
+        return 0
+    fi
+
+    if [[ "${f}" != *.tex ]] ; then
+        f+='.tex'
+    fi
+    if test -r "${f}" && command grep --quiet --fixed-strings '{minted}' -- "${f}" ; then
+        ecerr "$0: ${f:t} loads minted, which needs -shell-escape; set night_latex_shell_escape=y to allow it (this lets the document run shell commands)"
+    fi
+}
+
 function h-pdflatex-emacs {
     local f="$1"
 
     local pdflatex_autodir=y
-    pdflatex-m -shell-escape -interaction=nonstopmode "$f"
+    local reply
+    h-latex-shell-escape-opts "$f"
+    pdflatex-m "${reply[@]}" -interaction=nonstopmode "$f"
 }
 
 function h-pdflatex-emacs-async {
@@ -366,7 +395,9 @@ function org-beamer-export-to-pdf {
             continue
         fi
 
-        pdflatex_autodir=y pdflatex_keep_p=y pdflatex-m -shell-escape -interaction=nonstopmode "${tex}" || ret=$?
+        local reply
+        h-latex-shell-escape-opts "${tex}"
+        pdflatex_autodir=y pdflatex_keep_p=y pdflatex-m "${reply[@]}" -interaction=nonstopmode "${tex}" || ret=$?
     done
 
     return "${ret}"
