@@ -71,7 +71,7 @@ tmuxnew betterborg_llm_chat "dash -c 'cd $(gq $borgdir) && borg_session=session_
 ##
 # tmuxnewsh2 notes-hugo indir ~cod/hugo/notes-hugo hugo --bind="127.0.0.1" --baseURL="https://notes.lilf.ir" --appendPort=false --gc --port 1313 serve
 ##
-tmuxnewsh2 deluged deluged -d
+tmuxnewsh2 deluged deluged -d --ui-interface='127.0.0.1'
 tmuxnewsh2 deluge-web deluge-web -d --interface='127.0.0.1' --port='8666' --loglevel=info
 ##
 tmuxnew email-aggregator-bot zsh -c "API_TOKEN=${emailaggbot_api_token} DATABASE_NAME=~/mail_gather_database.db mail-gather-bot"
