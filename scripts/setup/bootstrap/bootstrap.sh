@@ -66,6 +66,9 @@ dim "NIGHTDIR          = ${NIGHTDIR}"
 #: ~/.local/bin must be usable before anything installs into it.
 path_prepend "${NIGHT_BIN}"
 
+#: The stage stamps and downloads live in the local cache: it must be ours.
+ensure_private_dir "${NIGHT_LOCAL_CACHE}"
+
 ##
 stage_matches() {
     #: With no args, every stage matches.

@@ -50,6 +50,31 @@ ensure_dir() {
     [ -d "$1" ] || run mkdir -p "$1" || die "cannot create dir: $1"
 }
 
+#: ensure_private_dir DIR
+#: Creates DIR at mode 700, or accepts an existing one only when it, and for a
+#: symlink the link itself, belongs to us; then makes it 700. NIGHT_LOCAL_CACHE
+#: defaults to a name under a shared /tmp or /var/tmp, where another user could
+#: create it first and feed us installers or stage stamps.
+ensure_private_dir() {
+    _pd="$1"
+    if [ ! -e "${_pd}" ] && [ ! -L "${_pd}" ] ; then
+        ( umask 077 && mkdir -p "${_pd}" ) || die "cannot create dir: ${_pd}"
+    fi
+    [ -d "${_pd}" ] || die "not a directory: ${_pd}"
+    #: -O follows a symlink; find (no -L) checks the link itself.
+    if [ ! -O "${_pd}" ] || [ -z "$(find "${_pd}" -prune -user "$(id -u)" 2>/dev/null)" ] ; then
+        die "${_pd} exists but belongs to another user; remove it, or point NIGHT_LOCAL_CACHE at a directory you own"
+    fi
+    chmod 700 "${_pd}" || die "cannot chmod 700 ${_pd}"
+}
+
+#: night_mktemp_dir NAME
+#: Prints a fresh directory (mode 700, unpredictable name) for one download, so
+#: an installer is never written to a fixed, guessable path.
+night_mktemp_dir() {
+    mktemp -d "${NIGHT_LOCAL_CACHE:-${TMPDIR:-/tmp}}/$1.XXXXXX"
+}
+
 #: fetch URL DEST
 fetch() {
     _url="$1" ; _dest="$2"

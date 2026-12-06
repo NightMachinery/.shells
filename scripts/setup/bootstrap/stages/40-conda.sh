@@ -15,8 +15,7 @@ if have micromamba ; then
     ok "micromamba already present: $(micromamba --version 2>&1 | head -1)"
 else
     log "installing micromamba into ${NIGHT_BIN}"
-    tmpd="${NIGHT_LOCAL_CACHE}/micromamba-dl"
-    ensure_dir "${tmpd}"
+    tmpd="$(night_mktemp_dir micromamba-dl)" || die "cannot create a download directory"
 
     #: The official tarball puts the binary at bin/micromamba.
     if have curl ; then

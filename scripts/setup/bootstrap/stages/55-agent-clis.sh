@@ -63,7 +63,7 @@ night_latest_tag() {
 #: Unpacks a release tarball and installs the single executable it contains.
 night_install_tarball() {
     url="$1" ; name="$2"
-    tmp="$(mktemp -d "${NIGHT_LOCAL_CACHE:-/tmp}/${name}.XXXXXX")" || return 1
+    tmp="$(night_mktemp_dir "${name}")" || return 1
     if ! fetch "${url}" "${tmp}/a.tar.gz" ; then
         rm -rf "${tmp}" ; return 1
     fi
@@ -91,18 +91,23 @@ if have claude && [ -z "${NIGHT_BOOTSTRAP_FORCE:-}" ] ; then
     ok "claude code present ($(claude --version 2>/dev/null | head -1))"
 else
     log "installing claude code"
-    claude_installer="${NIGHT_LOCAL_CACHE:-/tmp}/claude-install.sh"
+    claude_dl=""
+    claude_installer=""
     #: @warn Must run under bash, not sh. The installer uses [[ ]] and the =~
     #: regex operator, so under dash (which /bin/sh is on Debian/Ubuntu) it
     #: dies on a syntax error -- and because the failure is soft, the stage
     #: otherwise reports success while installing nothing.
     if ! have bash ; then
         warn "claude code's installer needs bash, which is not on PATH"
-    elif fetch "https://claude.ai/install.sh" "${claude_installer}" ; then
+    elif ! claude_dl="$(night_mktemp_dir claude-install)" ; then
+        warn "could not create a download directory for the claude code installer"
+    elif claude_installer="${claude_dl}/install.sh" \
+        && fetch "https://claude.ai/install.sh" "${claude_installer}" ; then
         run_soft bash "${claude_installer}"
-        rm -f "${claude_installer}"
+        rm -rf "${claude_dl}"
     else
         warn "could not download the claude code installer"
+        [ -z "${claude_dl}" ] || rm -rf "${claude_dl}"
     fi
 fi
 
@@ -185,8 +190,9 @@ elif ! have bash ; then
     warn "antigravity's installer needs bash, which is not on PATH"
 else
     log "installing antigravity (agy)"
-    agy_installer="${NIGHT_LOCAL_CACHE:-/tmp}/agy-install.sh"
-    agy_snap="$(mktemp -d "${NIGHT_LOCAL_CACHE:-/tmp}/agy-rc.XXXXXX")"
+    agy_dl="$(night_mktemp_dir agy-install)"
+    agy_installer="${agy_dl}/install.sh"
+    agy_snap="$(night_mktemp_dir agy-rc)"
 
     #: @warn Plain `cp', never `cp -p'. The snapshot lands in NIGHT_LOCAL_CACHE
     #: (/var/tmp, ext4) while $HOME is NFS with ACLs, and -p then fails with
@@ -201,7 +207,6 @@ else
 
     if fetch "https://antigravity.google/cli/install.sh" "${agy_installer}" ; then
         run_soft bash "${agy_installer}" --dir "${NIGHT_BIN}"
-        rm -f "${agy_installer}"
 
         #: Restore only files that gained the installer's own marker; anything
         #: else that changed meanwhile is not ours to revert.
@@ -220,7 +225,7 @@ else
     else
         warn "could not download the antigravity installer"
     fi
-    rm -rf "${agy_snap}"
+    rm -rf "${agy_dl}" "${agy_snap}"
 fi
 
 ##

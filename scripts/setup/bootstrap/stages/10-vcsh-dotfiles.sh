@@ -51,8 +51,8 @@ if vcsh list 2>/dev/null | grep -qx "${NIGHT_DOTFILES_VCSH_NAME}" ; then
 else
     log "determining which files the dotfiles repo would overwrite"
 
-    probe_dir="${NIGHT_LOCAL_CACHE}/dotfiles-probe.git"
-    rm -rf "${probe_dir}"
+    probe_parent="$(night_mktemp_dir dotfiles-probe)" || die "cannot create a probe directory"
+    probe_dir="${probe_parent}/dotfiles-probe.git"
     if run git clone --quiet --bare --depth 1 "${NIGHT_DOTFILES_URL}" "${probe_dir}" ; then
         tracked_top="$(git --git-dir="${probe_dir}" ls-tree --name-only HEAD 2>/dev/null)"
     else
@@ -78,7 +78,7 @@ else
         [ -f "${f}" ] && backup_file "${f}"
     done
 
-    rm -rf "${probe_dir}"
+    rm -rf "${probe_parent}"
 
     ##
     log "cloning dotfiles"

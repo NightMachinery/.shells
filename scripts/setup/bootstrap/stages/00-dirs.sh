@@ -5,7 +5,7 @@
 #: and the interactive shell, both read.
 
 ensure_dir "${NIGHT_BIN}"
-ensure_dir "${NIGHT_LOCAL_CACHE}"
+ensure_private_dir "${NIGHT_LOCAL_CACHE}"
 ensure_dir "${HOME}/code"
 ensure_dir "${HOME}/tmp"
 

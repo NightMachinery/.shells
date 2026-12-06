@@ -101,7 +101,8 @@ fi
 #: `native-comp-available-p` only means libgccjit loaded; it says nothing
 #: about whether the resulting object can be linked. Compile something for
 #: real, or the first failure is 2000 packages into `doom sync`.
-nc_probe="${NIGHT_LOCAL_CACHE}/nc-probe.el"
+nc_probe_dir="$(night_mktemp_dir nc-probe)" || die "cannot create a probe directory"
+nc_probe="${nc_probe_dir}/nc-probe.el"
 printf ';;; -*- lexical-binding: t; -*-\n(defun night-nc-probe (x) (+ x 1))\n' > "${nc_probe}"
 if emacs --batch --eval "(native-compile \"${nc_probe}\")" >/dev/null 2>&1 ; then
     ok "native compilation: links successfully"
@@ -109,7 +110,7 @@ else
     warn "native compilation reports available but FAILS to link"
     warn "usually means sysroot_linux-64/gcc_linux-64 are missing from the env"
 fi
-rm -f "${nc_probe}"
+rm -rf "${nc_probe_dir}"
 
 ##
 #: --- Doom ---
