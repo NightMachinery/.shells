@@ -347,6 +347,11 @@ function nightsh-load-zshrc() {
   # zsh-defer psource ~/Library/Preferences/org.dystroy.broot/launcher/bash/br
   ##
   # source-plugin intelfx/pure
+  #: No background `git fetch' in whatever directory a shell opens: a fetch
+  #: contacts the remotes through the repo's own config (core.sshCommand,
+  #: credential helpers), untrusted clones included. The ⇡⇣ arrows
+  #: still compare against the last fetch you ran yourself.
+  typeset -g PURE_GIT_PULL=0
   source-plugin sindresorhus/pure
   #: pure falls back to `who -m' when $SSH_CONNECTION is empty, but macOS keeps
   #: utmpx rows of SSH sessions that died uncleanly, so a local tab reusing such
