@@ -1,4 +1,5 @@
 {
+  "autoUpdatesChannel": "stable",
   "env": {
     "SUDO_ASKPASS": "/usr/local/libexec/claude-askpass",
     "SUDO_PROMPT": "sudo password for %p (requested by Claude Code)"
