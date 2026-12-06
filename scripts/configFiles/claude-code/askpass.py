@@ -1,5 +1,5 @@
 #!/Library/Developer/CommandLineTools/usr/bin/python3 -I -S
-"""SUDO_ASKPASS helper: a password dialog (pinentry-mac, else osascript) showing the full sudo command."""
+"""SUDO_ASKPASS helper: Touch ID if set up, else a password dialog (pinentry-mac, else osascript), showing the sudo command."""
 #: Installed root-owned as /usr/local/libexec/claude-askpass. It receives the
 #: sudo password, so it must not run anything a user-level process can swap:
 #: the interpreter is the root-owned Command Line Tools python (not
@@ -13,6 +13,12 @@ import os, subprocess, sys, unicodedata, urllib.parse
 #: the user could swap it. Without the copy we fall back to an AppleScript
 #: dialog run by the system osascript, never to the Homebrew one.
 PINENTRY = "/usr/local/libexec/pinentry-mac.app/Contents/MacOS/pinentry-mac"
+#: Tried first when installed: Touch ID, with the command in the sheet, then
+#: the password from the keychain (swift/claude_askpass_touchid.swift). We
+#: exec into it rather than run it, so its parent is sudo and no process of
+#: ours holds its output; it checks both. It execs back into this script
+#: with --no-touchid when it cannot be used.
+TOUCHID = "/usr/local/libexec/claude-askpass-touchid"
 OSASCRIPT = "/usr/bin/osascript"
 PS = "/bin/ps"
 
@@ -81,7 +87,17 @@ def ask_osascript(desc):
     return out[:-1] if out.endswith("\n") else out
 
 def main():
-    prompt = sys.argv[1] if len(sys.argv) > 1 else "Password:"
+    args = sys.argv[1:]
+    no_touchid = bool(args) and args[0] == "--no-touchid"
+    if no_touchid:
+        args = args[1:]
+    prompt = args[0] if args else "Password:"
+
+    if not no_touchid and os.access(TOUCHID, os.X_OK):
+        try:
+            os.execv(TOUCHID, [TOUCHID, "askpass", prompt])
+        except OSError:
+            pass
 
     try:
         cmd = subprocess.run([PS, "-o", "args=", "-p", str(os.getppid())],
