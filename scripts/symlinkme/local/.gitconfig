@@ -2,7 +2,7 @@
 	name = NightMachinery
 	# email = rudiwillalwaysloveyou@gmail.com
 	email = feraidoonmehri@gmail.com
-	signingKey = 6156FCADABAFE9E8BC468F55C567089D40CA8367
+	signingKey = 6156FCADABAFE9E8BC468F55C567089D40CA8367 # gitleaks:allow (a public key fingerprint)
 [alias]
 	co = checkout
 	lol = log --graph --decorate --pretty=oneline --abbrev-commit
