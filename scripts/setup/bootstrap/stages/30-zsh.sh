@@ -56,7 +56,8 @@ fi
 #: zsh puts only the `~/scripts' directories holding executables on PATH, from a
 #: per-host cache (docs/path.md). These vcsh night.sh hooks refresh it after a
 #: pull, checkout, commit or rewrite; without them it refreshes only when the
-#: shell finds it stale. Idempotent; leaves existing hooks alone.
+#: shell finds it stale. Installed as pinned copies, with the gitleaks
+#: pre-commit (setup/hooks/install.zsh). Idempotent; refuses hooks not ours.
 if [ -f "${NIGHTDIR}/zshlang/basic/auto-load/path-cache.zsh" ] ; then
     if run zsh -fc 'source "$1/zshlang/basic/auto-load/path-cache.zsh" && path-rebuild-install-hooks && path-rebuild' \
         bootstrap-path-hooks "${NIGHTDIR}" ; then

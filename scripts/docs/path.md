@@ -20,15 +20,19 @@ replaces the old one atomically. Keep the cache on local storage for shared
 home directories.
 
 New machines get the hooks from bootstrap stage 30 (`setup/bootstrap/stages/30-zsh.sh`).
-On an existing machine, run `path-rebuild-install-hooks` once per `vcsh night.sh` checkout to
-refresh after a checkout, merge, commit or rewrite. If a hook already exists
-or the checkout uses `core.hooksPath`, add the following line to the relevant
-hooks using the checkout's scripts path.
+On an existing machine, run `path-rebuild-install-hooks` (or `night-git-hooks-install`,
+which also covers `~/doom.d`) once per `vcsh night.sh` checkout to refresh after a
+checkout, merge, commit or rewrite. The hooks are pinned copies: `setup/hooks/install.zsh`
+copies `setup/path-refresh-hook.zsh` into the repository's hooks directory, with
+`path-cache.zsh` beside it, so a pull cannot change what runs. After changing either
+file, re-run the installer; it shows the diff, and `night-git-hooks-install --check`
+lists stale copies. It replaces our own hooks (old symlinks included) and refuses a
+hook that is not ours. If the checkout uses `core.hooksPath`, add this line to the
+relevant hooks there, using the checkout's scripts path:
 
 ```sh
 "${HOME}/scripts/setup/path-refresh-hook.zsh"
 ```
 
-The helper detaches the refresh before returning. The installer preserves
-existing hooks. Run the cache fixture with
+The helper detaches the refresh before returning. Run the cache fixture with
 `zsh -f zshlang/tests/path-cache.zsh`.

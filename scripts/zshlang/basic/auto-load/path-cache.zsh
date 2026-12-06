@@ -155,27 +155,10 @@ function path-rebuild {
 }
 
 function path-rebuild-install-hooks {
-    : 'Install the PATH refresh hooks for the vcsh night.sh repository.'
+    : 'Install the pinned git hooks of the vcsh night.sh repository (PATH refresh, gitleaks pre-commit).'
+    #: Copies, not symlinks into the tree, so a pull cannot change what runs.
+    #: setup/hooks/install.zsh does the work; [agfi:night-git-hooks-install]
+    #: also covers ~/doom.d.
     local root="${NIGHTDIR:-${HOME}/scripts}"
-    local git_dir hook_path hook source_hook="${root}/setup/path-refresh-hook.zsh"
-    local -i failed=0
-    git_dir="$(command vcsh night.sh rev-parse --absolute-git-dir)" || return 1
-    if command vcsh night.sh config --get core.hooksPath >/dev/null ; then
-        print -ru2 -- 'night.sh uses core.hooksPath. See docs/path.md for integrating the refresh hook.'
-        return 1
-    fi
-    [[ -x "${source_hook}" ]] || return 1
-    command mkdir -p -- "${git_dir}/hooks" || return 1
-    for hook in post-merge post-checkout post-commit post-rewrite ; do
-        hook_path="${git_dir}/hooks/${hook}"
-        if [[ -L "${hook_path}" && "${hook_path:A}" == "${source_hook:A}" ]] ; then
-            continue
-        fi
-        if [[ -e "${hook_path}" || -L "${hook_path}" ]] ||
-            ! command ln -s -- "${source_hook:A}" "${hook_path}" ; then
-            print -ru2 -- "Add ${source_hook} to the existing ${hook} hook. See docs/path.md."
-            failed=1
-        fi
-    done
-    return "${failed}"
+    command zsh -f "${root}/setup/hooks/install.zsh" night.sh
 }
