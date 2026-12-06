@@ -59,6 +59,41 @@ function piadd() {
 }
 noglobfn piadd
 
+function install-cooldown-cutoff {
+    : "usage: install-cooldown-cutoff [--span] <days>
+Print the moment <days> days ago (UTC, RFC 3339), or nothing under deusvult."
+    #: The release cooldown shared by the unattended installers: install only
+    #: releases published at least <days> days ago, so a compromised release
+    #: has time to be noticed and pulled first. Each caller keeps its <days>
+    #: in one variable (chronic_update_cooldown_days, codex_install_cooldown_days).
+    #:
+    #: `deus' (deusvult=y) is the override: it prints nothing, and callers
+    #: then install the latest release and skip their schedule gates too.
+    #: --span prints `<days> days' instead, which uv accepts and stores as a
+    #: rolling span in tool receipts. See docs/install-cooldown.md.
+    local span_p=n
+    if [[ "${1}" == --span ]] ; then
+        span_p=y
+        shift
+    fi
+    local days="${1}"
+
+    if [[ ! "${days}" =~ '^[0-9]+$' ]] ; then
+        ecerr "$0: <days> must be a whole number: ${days}"
+        return 2
+    fi
+    if isDeus ; then
+        return 0
+    fi
+
+    if bool "${span_p}" ; then
+        print -r -- "${days} days"
+    else
+        zmodload zsh/datetime
+        TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $(( EPOCHSECONDS - days * 86400 ))
+    fi
+}
+
 function uv-tool-install {
     #: Install a Python CLI into its own venv. A uv-managed interpreter, never
     #: the conda env, so removing or rebuilding that env cannot break a tool.
