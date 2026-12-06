@@ -56,7 +56,11 @@ Update codex, uv tools, pip packages, yt-dlp, tldr and brew, at most weekly."
     #: CLI tools (fanficfare, pytube, spotdl, ...) are uv tools; see
     #: [[NIGHTDIR:docs/python-envs.md]]. Libraries stay in the conda env.
     UV_EXCLUDE_NEWER="${span}" uv-tools-upgrade
-    pip-install "${uv_pip_opts[@]}" cloudscraper tzdata ytmusicapi youtube-dl spotipy
+    #: Pinned, so this step never installs a release nobody chose. These are
+    #: the versions mb2 had on 2026-12-06. To bump one, check its changelog,
+    #: run `pi <pkg>==<version>', test, and edit the pin here.
+    local pip_pins=( tzdata==2026.6 ytmusicapi==1.12.4 spotipy==2.26.0 )
+    pip-install "${uv_pip_opts[@]}" "${pip_pins[@]}"
 
     #: yt-dlp-update with the cooldown. The `youtube-dl' function still
     #: updates yt-dlp to the latest on each use (youtube_dl_autoupdate_p).
