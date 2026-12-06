@@ -315,9 +315,10 @@ function h-latex-shell-escape-opts {
 Sets reply to (-shell-escape) when night_latex_shell_escape is true, else to ()."
     #: `-shell-escape' lets `\write18' in the document run any shell command,
     #: so compiling an org file or deck someone else wrote would run their
-    #: code. It is off unless `night_latex_shell_escape=y'. minted (which our
-    #: org export uses for source blocks) needs it, so a document that loads
-    #: minted fails without it; we say so instead of leaving it to the log.
+    #: code. It is off unless `night_latex_shell_escape=y'. Our org export uses
+    #: the engraved backend for source blocks, which needs none; a document that
+    #: loads minted itself fails without it, and we say so instead of leaving it
+    #: to the log.
     #: For Emacs's exports, set the variable in the BrishGarden shell, since
     #: those compile there through [agfi:h-pdflatex-emacs-async].
     local shell_escape_p="${night_latex_shell_escape:-n}"
