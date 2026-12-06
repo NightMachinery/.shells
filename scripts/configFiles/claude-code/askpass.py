@@ -1,8 +1,9 @@
-#!/usr/bin/python3 -I -S
+#!/Library/Developer/CommandLineTools/usr/bin/python3 -I -S
 """SUDO_ASKPASS helper: a password dialog (pinentry-mac, else osascript) showing the full sudo command."""
 #: Installed root-owned as /usr/local/libexec/claude-askpass. It receives the
 #: sudo password, so it must not run anything a user-level process can swap:
-#: the interpreter is the system one in isolated mode without site packages
+#: the interpreter is the root-owned Command Line Tools python (not
+#: /usr/bin/python3, an xcrun shim that honours DEVELOPER_DIR) in isolated mode without site packages
 #: (`-I -S`, no PYTHONPATH, no user site, no .pth files), and every external
 #: program is called by absolute path.
 import os, subprocess, sys, unicodedata, urllib.parse
