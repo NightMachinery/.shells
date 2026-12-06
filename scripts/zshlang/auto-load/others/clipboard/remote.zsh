@@ -46,11 +46,39 @@ function pbpaste-remote {
 }
 aliasfn popr pbpaste-remote
 ##
-function clipboard-remote-listen {
-    local port="${1:-6070}"
+function clipboard-socket-dir {
+    : "usage: clipboard-socket-dir
+Print the 0700 directory that holds the clipboard sockets, creating it if needed."
+    #: listen.sock: where this machine's clipboard listener accepts text.
+    #: remote.sock: where an ssh RemoteForward from the machine we came from
+    #: puts that machine's listen.sock. See docs/clipboard-history.md.
+    local dir="${NIGHT_SOCKETS_DIR:-${HOME}/.local/state}/clipboard"
+    if [[ ! -d "${dir}" ]] ; then
+        command mkdir -p -m 700 -- "${dir}" || return $?
+    fi
+    command chmod 700 "${dir}" || return $?
+    print -r -- "${dir}"
+}
 
-    tmuxnew "clipboard-listen-${port}" \
-        tcp_to_process -u --bind=127.0.0.1 --port=${port} MAGIC_COPY
+function clipboard-remote-listen {
+    : "usage: clipboard-remote-listen [<tcp-port>]
+Write text received on our clipboard socket to the clipboard (MAGIC_COPY)."
+    #: Without an argument it listens on the unix socket listen.sock, which
+    #: only we can reach. A TCP port on 127.0.0.1 (the old default, 6070)
+    #: takes text from any local process, and from web pages; it stays
+    #: available as `clipboard-remote-listen 6070' for senders not yet moved.
+    #: --verbose=1 keeps the received text out of the tmux scrollback.
+    local port="${1}"
+
+    if [[ -n "${port}" ]] ; then
+        tmuxnew "clipboard-listen-${port}" \
+            tcp_to_process -u --verbose=1 --bind=127.0.0.1 --port="${port}" MAGIC_COPY
+    else
+        local dir
+        dir="$(clipboard-socket-dir)" @TRET
+        tmuxnew "clipboard-listen-unix" \
+            tcp_to_process -u --verbose=1 --unix="${dir}/listen.sock" MAGIC_COPY
+    fi
         # tcp_to_process -u --bind=127.0.0.1 --port=${port} brishz_in=MAGIC_READ_STDIN brishzq.zsh h-clipboard-remote-listen
         # socat -d -d -u "TCP-LISTEN:${port},bind=127.0.0.1,fork" 'EXEC:env brishz_in=MAGIC_READ_STDIN brishzq.zsh h-clipboard-remote-listen'
     # 'EXEC:zsh -fc \"tee >(pbcopy)\"'
@@ -88,23 +116,50 @@ function h-clipboard-remote-listen {
     } |& tee -a ~/logs/"clipboard_listen"
 }
 ##
-pbcopy-remote() {
-    #: immediately and verbosely fails if nobody's listening on the port
-    #: `echo test | copy_port=18023 pbcopy-remote`
-    ##
-    local port="${copy_port:-6030}"
+function h-clipboard-remote-socket {
+    : "usage: h-clipboard-remote-socket
+Print the forwarded clipboard socket, or fail if no ssh session forwards one."
+    local sock="${NIGHT_SOCKETS_DIR:-${HOME}/.local/state}/clipboard/remote.sock"
+    [[ -S "${sock}" ]] || return 1
+    print -r -- "${sock}"
+}
 
-    socat - "tcp:127.0.0.1:${port}"
+function pbcopy-remote {
+    : "usage: ... | pbcopy-remote
+Send stdin to the clipboard of the machine we came from over ssh."
+    #: Through remote.sock, which an ssh RemoteForward provides (see
+    #: docs/clipboard-history.md). copy_port=<port> sends to that TCP port on
+    #: 127.0.0.1 instead, the old route. There is no automatic TCP fallback:
+    #: once no ssh session forwards the port, any local user could listen
+    #: there and collect what we send.
+    #: Fails immediately and verbosely if nobody is listening:
+    #: `echo test | copy_port=18023 pbcopy-remote`
+    local port="${copy_port:-}"
+
+    if [[ -n "${port}" ]] ; then
+        socat - "tcp:127.0.0.1:${port}"
+        return $?
+    fi
+
+    local sock
+    sock="$(h-clipboard-remote-socket)" || {
+        ecerr "$0: no forwarded clipboard socket (remote.sock); set copy_port=<port> for the TCP route"
+        return 1
+    }
+    socat - "UNIX-CONNECT:${sock}"
 }
 alias pcr="pbcopy-remote"
 
-pbcopy-remote-from-local() {
+function pbcopy-remote-from-local {
+    #: Called on every recorded item (clipboard-add), so stay quiet and do
+    #: nothing unless an ssh session forwards a clipboard socket here.
+    h-clipboard-remote-socket > /dev/null || return 0
     pbpaste | pbcopy-remote
 }
 
-bell-call-remote() {
+function bell-call-remote {
     local bell_name="${1}"
-    local port="${bell_port:-6030}"
+    local port="${bell_port:-}"
 
     if isLocal ; then
         reval "${bell_name}"

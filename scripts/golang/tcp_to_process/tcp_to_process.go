@@ -1,15 +1,18 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.design/x/clipboard"
@@ -25,6 +28,7 @@ func main() {
 	// Command-line flags
 	bind := flag.String("bind", "127.0.0.1", "IP address to bind to")
 	port := flag.String("port", "", "Port to listen on")
+	unixPath := flag.String("unix", "", "Listen on this unix socket (mode 0600, in a 0700 directory) instead of TCP")
 	readTimeout := flag.Duration("read-timeout", time.Hour, "Connection read timeout")
 	writeTimeout := flag.Duration("write-timeout", time.Hour, "Connection write timeout")
 	unidirectional := flag.Bool("u", false, "Unidirectional mode")
@@ -32,9 +36,9 @@ func main() {
 	verbose := flag.Int("verbose", 2, "Set verbosity level")
 	flag.Parse()
 
-	// Check if port is provided
-	if *port == "" {
-		fmt.Println("Error: --port is required")
+	// Exactly one of --port and --unix
+	if (*port == "") == (*unixPath == "") {
+		fmt.Println("Error: give exactly one of --port and --unix")
 		flag.Usage()
 		os.Exit(1)
 	}
@@ -56,14 +60,32 @@ func main() {
 		isMagicCopy = true
 	}
 
-	// Start listening on the specified TCP address and port
-	address := net.JoinHostPort(*bind, *port)
-	listener, err := net.Listen("tcp", address)
+	// Start listening on the unix socket, or on the TCP address and port.
+	// A TCP port on loopback accepts any local process, and web pages too;
+	// a unix socket in a 0700 directory accepts only us.
+	var listener net.Listener
+	var address string
+	if *unixPath != "" {
+		address = *unixPath
+		listener, err = listenUnix(address)
+	} else {
+		address = net.JoinHostPort(*bind, *port)
+		listener, err = net.Listen("tcp", address)
+	}
 	if err != nil {
 		fmt.Printf("Error: Failed to listen on %s: %v\n", address, err)
 		os.Exit(1)
 	}
 	defer listener.Close()
+
+	// Close on a signal, so a unix socket is unlinked rather than left stale.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		<-signals
+		listener.Close()
+		os.Exit(0)
+	}()
 
 	if *verbose > 0 {
 		fmt.Printf("Listening on %s\n", address)
@@ -72,6 +94,9 @@ func main() {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
 			if *verbose > 0 {
 				fmt.Printf("Error: Failed to accept connection: %v\n", err)
 			}
@@ -115,6 +140,11 @@ func handleConnection(conn net.Conn, cmdArgs []string, envVars []string, readTim
 		}
 
 		receivedText := data.String()
+		if receivedText == "" {
+			// An empty connection (a probe, a failed sender) must not
+			// clear the clipboard.
+			return
+		}
 		receivedTextTrimmed := strings.TrimSpace(receivedText)
 
 		// Check if the data matches MAGIC_BELL_ regex

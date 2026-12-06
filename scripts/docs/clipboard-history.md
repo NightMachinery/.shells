@@ -49,3 +49,37 @@ Old history files keep working. An entry with no stamp (written before stamps
 existed, or by a copy of this code that predates them) is stamped at the next
 prune, so it is dropped four days after that. The first prune on a history
 without a stamps file stamps the seed entries `keep` before it does so.
+
+## The remote clipboard goes through unix sockets
+
+A remote shell (eva, or another Mac we ssh into) copies to the clipboard of the
+Mac we came from with [agfi:pbcopy-remote]; bells use [agfi:bell-call-remote].
+The text travels over the ssh connection to the Mac's listener,
+[agfi:clipboard-remote-listen], which runs `golang/tcp_to_process` in
+`MAGIC_COPY` mode and writes it to the clipboard.
+
+Both ends are unix sockets in `$(clipboard-socket-dir)`, which is
+`${NIGHT_SOCKETS_DIR:-~/.local/state}/clipboard`, mode 0700:
+
+- `listen.sock` (mode 0600) on the Mac: the listener, `tcp_to_process --unix`.
+- `remote.sock` on the remote: made by sshd for a `RemoteForward` from the Mac's
+  ssh config, for example (paths must be absolute; the first is on the remote):
+
+      Host eva
+          RemoteForward /home/USER/.local/state/clipboard/remote.sock /Users/USER/.local/state/clipboard/listen.sock
+
+  The remote needs the directory to exist (run `clipboard-socket-dir` there
+  once), and its sshd should have `StreamLocalBindUnlink yes`. Without it, a
+  socket left by a dropped session blocks the forward of every later one.
+
+This replaced TCP ports on 127.0.0.1 (6070 on the Mac, 6030 on the remote),
+which any local process, or a web page, could write to, and which any local
+user could bind to collect what was sent once no ssh session held them.
+`clipboard-remote-listen 6070` and `copy_port=6030 pbcopy-remote` still use the
+old route for a sender that has not moved yet. [agfi:pbcopy-remote-from-local],
+which the recorder calls for every item, now sends only through a forwarded
+`remote.sock` and does nothing without one.
+
+`tcp_to_process --unix` refuses a directory open to group or others, refuses to
+replace anything but a dead socket, and unlinks its socket on SIGINT, SIGTERM
+and SIGHUP. An empty connection no longer clears the clipboard.
