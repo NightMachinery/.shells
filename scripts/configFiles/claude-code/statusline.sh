@@ -232,9 +232,11 @@ refresh_usage_api() {
     token=$(jq -r '.claudeAiOauth.accessToken // empty' "$CREDENTIALS_FILE" 2>/dev/null)
     [ -z "$token" ] && return 1
     local resp
-    resp=$(curl -s --max-time 3 \
+    # The token goes to curl on stdin (printf is a builtin), never in argv,
+    # where `ps` would show it to every local user on each refresh.
+    resp=$(printf 'Authorization: Bearer %s\n' "$token" | curl -s --max-time 3 \
         "https://api.anthropic.com/api/oauth/usage" \
-        -H "Authorization: Bearer $token" \
+        --header @- \
         -H "anthropic-beta: oauth-2025-04-20" \
         -H "Content-Type: application/json" 2>/dev/null)
     echo "$resp" | jq -e '.five_hour.utilization' >/dev/null 2>&1 || return 1
