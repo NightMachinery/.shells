@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I -S
-"""SUDO_ASKPASS helper: pinentry-mac dialog showing the full sudo command."""
+"""SUDO_ASKPASS helper: a password dialog (pinentry-mac, else osascript) showing the full sudo command."""
 #: Installed root-owned as /usr/local/libexec/claude-askpass. It receives the
 #: sudo password, so it must not run anything a user-level process can swap:
 #: the interpreter is the system one in isolated mode without site packages
@@ -7,10 +7,25 @@
 #: program is called by absolute path.
 import os, subprocess, sys, unicodedata, urllib.parse
 
-#: The dialog program. It sees the password, so point this at a root-owned
-#: copy when one exists; the Homebrew path is owned by the user.
-PINENTRY = "/opt/homebrew/bin/pinentry-mac"
+#: The dialog program sees the password, so it must be a root-owned copy:
+#: the Homebrew pinentry-mac is owned by the user, and anything running as
+#: the user could swap it. Without the copy we fall back to an AppleScript
+#: dialog run by the system osascript, never to the Homebrew one.
+PINENTRY = "/usr/local/libexec/pinentry-mac.app/Contents/MacOS/pinentry-mac"
+OSASCRIPT = "/usr/bin/osascript"
 PS = "/bin/ps"
+
+#: The text arrives as an argument (item 2; item 1 is a fixed word, so that
+#: a text starting with `-' is not read as an osascript option). It is never
+#: spliced into the script's source, so it cannot be AppleScript code.
+OSASCRIPT_LINES = (
+    "on run argv",
+    'set r to display dialog (item 2 of argv) with title "sudo" '
+    'default answer "" with hidden answer buttons {"Cancel", "OK"} '
+    'default button "OK" cancel button "Cancel" with icon caution',
+    "return text returned of r",
+    "end run",
+)
 
 #: The command shown in the dialog is cut to this many characters. A longer
 #: one keeps its start and its end, with a marker saying how much was left out.
@@ -39,6 +54,31 @@ def sanitize_cmd(cmd, max_chars=CMD_MAX_CHARS, tail_chars=CMD_TAIL_CHARS):
         flat = f"{head} [... {omitted} characters not shown ...] {tail}"
     return flat
 
+def osascript_argv(desc):
+    argv = [OSASCRIPT]
+    for line in OSASCRIPT_LINES:
+        argv += ["-e", line]
+    return argv + ["askpass", desc]
+
+def ask_pinentry(desc):
+    script = ("SETTITLE sudo\n"
+              "SETPROMPT Password:\n"
+              f"SETDESC {esc(desc)}\n"
+              "GETPIN\nBYE\n")
+    out = subprocess.run([PINENTRY], input=script, capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if line.startswith("D "):
+            return urllib.parse.unquote(line[2:])
+    return None
+
+def ask_osascript(desc):
+    res = subprocess.run(osascript_argv(desc), capture_output=True, text=True)
+    if res.returncode != 0:
+        return None
+    #: osascript ends its output with one newline of its own.
+    out = res.stdout
+    return out[:-1] if out.endswith("\n") else out
+
 def main():
     prompt = sys.argv[1] if len(sys.argv) > 1 else "Password:"
 
@@ -51,18 +91,15 @@ def main():
 
     desc = f"{prompt}\n\n{cmd or '(command unknown)'}"
 
-    script = ("SETTITLE sudo\n"
-              "SETPROMPT Password:\n"
-              f"SETDESC {esc(desc)}\n"
-              "GETPIN\nBYE\n")
+    if os.access(PINENTRY, os.X_OK):
+        pin = ask_pinentry(desc)
+    else:
+        pin = ask_osascript(desc)
 
-    out = subprocess.run([PINENTRY], input=script, capture_output=True, text=True).stdout
-
-    for line in out.splitlines():
-        if line.startswith("D "):
-            sys.stdout.write(urllib.parse.unquote(line[2:]))
-            sys.exit(0)
-    sys.exit(1)
+    if pin is None:
+        sys.exit(1)
+    sys.stdout.write(pin)
+    sys.exit(0)
 
 if __name__ == "__main__":
     main()
