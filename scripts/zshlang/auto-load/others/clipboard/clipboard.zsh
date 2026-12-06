@@ -18,13 +18,19 @@ function clipboard-record {
     while true ; do
         assert pbpaste-plus
         if test -n "$paste[*]" && [[ "$paste[*]" != "$old" ]] ; then
-            for i in $paste[@] ; do
-                ecdate "Recorded: "
-                ec "$i" | prefixer --skip-empty -a $'\t\t\t\t\t| '
-                ec
-                clipboard-add "$i"
-            done
             old="$paste[*]"
+            #: Only on a change, so the 0.25 s loop pays the ~12 ms check
+            #: once per new item, not on every tick.
+            if h-clipboard-record-concealed-p ; then
+                ecdate "[${REPLY}]"
+            else
+                for i in $paste[@] ; do
+                    ecdate "Recorded: "
+                    ec "$i" | prefixer --skip-empty -a $'\t\t\t\t\t| '
+                    ec
+                    clipboard-add "$i"
+                done
+            fi
         fi
 
         if (( counter % 307 == 0 )) ; then
@@ -53,6 +59,33 @@ function clipboard-record {
             sleep $sleep_power
         fi
     done
+}
+
+function h-clipboard-record-concealed-p {
+    : "usage: h-clipboard-record-concealed-p
+Succeed when the current clipboard item must not be recorded; REPLY says why."
+    #: Password managers mark secret items with pasteboard types (see
+    #: swift/pasteboard_concealed.swift and nspasteboard.org). Fails closed:
+    #: if the check itself fails, the item is skipped too, with its own message.
+    #:
+    #: The check runs a few ms after pbpaste read the item. If a concealed item
+    #: is replaced by a normal one inside that window, the concealed text would
+    #: be recorded; a person cannot copy twice that fast.
+    REPLY=''
+    if ! isDarwin ; then
+        return 1
+    fi
+
+    local ret=0
+    pasteboard_concealed.swift || ret=$?
+    if (( ret == 0 )) ; then
+        return 1
+    elif (( ret == 10 )) ; then
+        REPLY='concealed item skipped'
+    else
+        REPLY="pasteboard check failed (exit ${ret}); item skipped"
+    fi
+    return 0
 }
 
 function clipboard-add {
