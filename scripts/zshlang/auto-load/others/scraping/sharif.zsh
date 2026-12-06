@@ -348,7 +348,10 @@ function sharif-net-status {
 }
 
 function sharif-net-login {
-    h-sharif-net-curl -d "username=${sharif_vpn_username}&password=${sharif_vpn_passowrd}" -X POST "${sharif_net_url}/login" > /dev/null
+    #: The form goes in on stdin (`print` is a builtin), so the password is
+    #: never in curl's argv nor in what `revaldbg' prints.
+    print -rn -- "username=${sharif_vpn_username}&password=${sharif_vpn_passowrd}" |
+        h-sharif-net-curl --data @- -X POST "${sharif_net_url}/login" > /dev/null
     sharif-net-status
 }
 aliasfn sharif-net2-connect sharif-net-login
