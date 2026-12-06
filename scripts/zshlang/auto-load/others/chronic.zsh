@@ -62,8 +62,8 @@ Update codex, uv tools, pip packages, yt-dlp, tldr and brew, at most weekly."
     local pip_pins=( tzdata==2026.6 ytmusicapi==1.12.4 spotipy==2.26.0 )
     pip-install "${uv_pip_opts[@]}" "${pip_pins[@]}"
 
-    #: yt-dlp-update with the cooldown. The `youtube-dl' function still
-    #: updates yt-dlp to the latest on each use (youtube_dl_autoupdate_p).
+    #: yt-dlp-update with the cooldown. The `youtube-dl' function's per-use
+    #: update (youtube_dl_autoupdate_p) goes through the same cooldown.
     reval-ecgray pip-install "${uv_pip_opts[@]}" "yt-dlp[default,curl-cffi]"
 
     # $proxyenv yt-dlp --update-to nightly
