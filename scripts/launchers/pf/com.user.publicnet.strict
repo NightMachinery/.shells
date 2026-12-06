@@ -1,0 +1,51 @@
+# com.user.publicnet.strict -- strict mode's replacement for the private-trust block.
+#
+# NOT a standalone anchor. The installer substitutes this for the block between
+# the `>>> private-trust' and `<<< private-trust' markers in com.user.publicnet,
+# appends the Tailscale fragment if that was chosen, and installs the result as
+# /etc/pf.anchors/com.user.publicnet.strict (root:wheel 644). See
+# install-publicnet-pf.zsh (_assemble_strict) and install.org.
+#
+# Switch with `publicnet-strict on', back with `publicnet-strict off'. Strict
+# mode does not survive a reboot or a change to /etc/pf.conf: the boot script
+# reloads pf.conf, which loads the normal anchor.
+#
+# ---------------------------------------------------------------------------
+# WHAT CHANGES
+#
+# Normal mode trusts any private-to-private packet, which is right on a phone
+# hotspot or at home and wrong on cafe or hotel Wi-Fi: those hand out RFC1918
+# addresses too, so every other guest is a "private peer". Strict mode trusts
+# private sources only where they can only be ours:
+#
+#   - the Internet Sharing bridge (bridge100, whose member is ap1) and the two
+#     bridges after it, which macOS gives to local VMs (vmnet). These carry
+#     only our own clients. The bridge has `ipfilter disabled', so pf sees
+#     client traffic on the bridge, not on the member interface;
+#   - the tailnet: 100.64.0.0/10 through the Tailscale fragment, when it is
+#     installed (unchanged), and Tailscale's IPv6 ULA prefix below, which
+#     normal mode trusts through fc00::/7.
+#
+# Everything else private, on any other interface, falls to `block drop in
+# all': the cafe's other guests, its router, mDNS and AirDrop discovery from
+# them, and unique-local or link-local IPv6 peers on the uplink.
+#
+# Unchanged, because they sit outside the replaced block: `pass out all keep
+# state' (replies to our own connections still return), the DHCP and ICMPv6
+# link-local bootstrap passes (leases and neighbour discovery keep working),
+# the urpf anti-spoof block, loopback, and the needfrag/toobig passes.
+#
+# Known cost: AirDrop and other peer-to-peer services that arrive over awdl0
+# from link-local addresses are blocked too. Add awdl0 to $strict_local_ifs if
+# you want them in strict mode.
+
+strict_local_ifs = "{ bridge100, bridge101, bridge102 }"
+
+pass in on $strict_local_ifs inet from $rfc1918 to $rfc1918
+pass in on $strict_local_ifs inet6 from fc00::/7 to fc00::/7
+pass in on $strict_local_ifs inet6 from fe80::/10 to { fe80::/10, ff02::/16 }
+
+# Tailscale's IPv6 range, both ends, as the Tailscale fragment does for v4.
+# Normal mode trusts it inside fc00::/7 whether or not that fragment is
+# installed, so strict mode keeps that.
+pass in inet6 from fd7a:115c:a1e0::/48 to fd7a:115c:a1e0::/48

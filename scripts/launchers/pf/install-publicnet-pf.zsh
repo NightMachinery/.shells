@@ -11,6 +11,11 @@
 #   ./install-publicnet-pf.zsh --uninstall
 #   ./install-publicnet-pf.zsh --check        # report state, change nothing
 #
+# Also installs the strict-mode ruleset next to the normal one, root-owned:
+# /etc/pf.anchors/com.user.publicnet.strict. `publicnet-strict on|off|status'
+# (zshlang/auto-load/others/publicnet-pf.zsh) switches between the two. See
+# com.user.publicnet.strict for what strict mode trusts.
+#
 # --tailscale has NO DEFAULT. Left unset, the script asks; with no terminal to
 # ask on it answers no, because widening the filter is not something to do
 # silently. See com.user.publicnet.tailscale for what it allows and why.
@@ -42,10 +47,13 @@ PF_CONF='/etc/pf.conf'
 V6_SERVICE='USB 10/100/1000 LAN'
 EXPECTED_IF='en10'
 TAILNET_SRC="${SRC_DIR}/${ANCHOR_NAME}.tailscale"
+STRICT_SRC="${SRC_DIR}/${ANCHOR_NAME}.strict"
+STRICT_DST="/etc/pf.anchors/${ANCHOR_NAME}.strict"
 DISABLE_V6=0   # default: leave IPv6 alone; --no-ipv6 turns it off
 TAILSCALE=''   # NO DEFAULT: '' means unresolved, so "not asked" stays
                # distinguishable from "no". _resolve_tailscale settles it.
 ASSEMBLED=''   # temp file: base anchor + optionally the tailscale fragment
+ASSEMBLED_STRICT=''  # temp file: the same, private-trust block made strict
 
 # --- output helpers -----------------------------------------------------------
 _info() { print -r -- "  $*" }
@@ -65,7 +73,8 @@ _sudo_setup() {
     # One trap, extended rather than duplicated: a second `trap ... EXIT'
     # REPLACES this one instead of adding to it, which would leak $ASSEMBLED.
     trap '[[ -n $SUDO_KEEPALIVE_PID ]] && kill $SUDO_KEEPALIVE_PID 2>/dev/null
-          [[ -n $ASSEMBLED ]] && rm -f $ASSEMBLED' EXIT INT TERM
+          [[ -n $ASSEMBLED ]] && rm -f $ASSEMBLED
+          [[ -n $ASSEMBLED_STRICT ]] && rm -f $ASSEMBLED_STRICT' EXIT INT TERM
 }
 
 # --- tailscale: an explicit choice, never an assumed one ----------------------
@@ -131,6 +140,35 @@ _assemble_anchor() {
     chmod 644 "$ASSEMBLED"
 }
 
+# The strict ruleset is generated from the same base file, so the two cannot
+# drift: the block between the private-trust markers is swapped for
+# com.user.publicnet.strict, and everything else (pass out, the DHCP and ND
+# bootstrap, urpf, needfrag) is byte for byte the normal ruleset. The Tailscale
+# fragment is appended exactly as for the normal one.
+_assemble_strict() {
+    [[ -f $STRICT_SRC ]] || _die "missing ${STRICT_SRC}"
+    ASSEMBLED_STRICT="$(mktemp -t publicnet-anchor-strict)" || _die 'mktemp failed.'
+    awk -v frag="$STRICT_SRC" '
+        /^# >>> private-trust/ {
+            opened++
+            while ((getline line < frag) > 0) print line
+            close(frag)
+            skip = 1
+            next
+        }
+        /^# <<< private-trust/ { closed++ ; skip = 0 ; next }
+        !skip { print }
+        END { if (opened != 1 || closed != 1 || skip) exit 3 }
+    ' "$ANCHOR_SRC" > "$ASSEMBLED_STRICT" \
+        || _die "${ANCHOR_SRC:t} needs exactly one pair of private-trust markers."
+    if (( TAILSCALE )) ; then
+        print >> "$ASSEMBLED_STRICT"
+        cat "$TAILNET_SRC" >> "$ASSEMBLED_STRICT" || _die "could not read ${TAILNET_SRC}"
+    fi
+    chmod 644 "$ASSEMBLED_STRICT"
+    _info "strict: base with ${STRICT_SRC:t} in place of the private-trust block"
+}
+
 # --- ruleset validation -------------------------------------------------------
 # pfctl is not trustworthy on exit status alone: a typo such as
 # "icmp6-type packettoobig" makes it print "unknown icmp6-type" and still exit
@@ -161,6 +199,12 @@ _report_state() {
         _info "pf.conf hook:  ABSENT (rules are not being enforced)"
     fi
     [[ -f $ANCHOR_DST ]] && _info "anchor file:   installed" || _info "anchor file:   absent"
+    [[ -f $STRICT_DST ]] && _info "strict file:   installed" || _info "strict file:   absent"
+    if sudo pfctl -a "$ANCHOR_NAME" -s rules 2>/dev/null | grep -qE '^pass in on bridge10[0-9] ' ; then
+        _info "mode:          STRICT (publicnet-strict off, or a reboot, returns to normal)"
+    else
+        _info "mode:          normal"
+    fi
     [[ -f $PLIST_DST  ]] && _info "launchdaemon:  installed" || _info "launchdaemon:  absent"
 
     # Read this from the LOADED rules, not from the file on disk: what is
@@ -227,16 +271,25 @@ _install() {
 
     _step 'assembling the anchor'
     _assemble_anchor
+    _assemble_strict
 
     _step 'parsing the ruleset before touching anything'
     _pf_check "$ASSEMBLED" || _die 'the anchor does not parse.'
-    _info 'anchor parses cleanly.'
+    _pf_check "$ASSEMBLED_STRICT" || _die 'the strict anchor does not parse.'
+    _info 'both anchors parse cleanly.'
 
     _step 'installing anchor file'
     sudo cp "$ASSEMBLED" "$ANCHOR_DST" || _die 'copy failed.'
     sudo chown root:wheel "$ANCHOR_DST"
     sudo chmod 644 "$ANCHOR_DST"
     _info "$ANCHOR_DST"
+    # Root-owned like the normal one: `publicnet-strict on' loads it into pf,
+    # so a user-writable copy would let any process running as $USER rewrite
+    # the firewall the next time strict mode is switched on.
+    sudo cp "$ASSEMBLED_STRICT" "$STRICT_DST" || _die 'copy failed.'
+    sudo chown root:wheel "$STRICT_DST"
+    sudo chmod 644 "$STRICT_DST"
+    _info "$STRICT_DST (not loaded; publicnet-strict on loads it)"
 
     _step 'hooking it into pf.conf'
     if grep -q "$ANCHOR_NAME" "$PF_CONF" ; then
@@ -350,7 +403,7 @@ _uninstall() {
     fi
 
     _step 'removing anchor file'
-    sudo rm -f "$ANCHOR_DST" "$BOOT_DST" "$ANCHOR_MASTER" && _info "removed anchor, boot script and master copy."
+    sudo rm -f "$ANCHOR_DST" "$STRICT_DST" "$BOOT_DST" "$ANCHOR_MASTER" && _info "removed both anchors, boot script and master copy."
 
     _step "re-enabling IPv6 on '${V6_SERVICE}'"
     sudo networksetup -setv6automatic "$V6_SERVICE" && _info 'IPv6 set back to automatic.'

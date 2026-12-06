@@ -3,6 +3,14 @@
 # Installed to /etc/pf.anchors/ and loaded as an anchor from /etc/pf.conf.
 # See install.org in this directory for the installer and the rollback.
 #
+# STRICT MODE: the block between the `>>> private-trust' and `<<< private-trust'
+# markers below is what trusts private networks. The installer also builds
+# /etc/pf.anchors/com.user.publicnet.strict, this same file with that block
+# replaced by com.user.publicnet.strict, for untrusted Wi-Fi (cafe, hotel),
+# which is private-addressed too. `publicnet-strict on|off|status' switches
+# between the two. Keep the markers: the installer refuses to build strict
+# mode without exactly one pair.
+#
 # ---------------------------------------------------------------------------
 # WHY THIS FILTERS BY SOURCE, NOT BY INTERFACE
 #
@@ -90,6 +98,7 @@ block drop in all
 # Loopback. Nothing works without this.
 pass in on lo0 all
 
+# >>> private-trust (strict mode replaces everything down to the closing marker)
 # Any peer on a private network: phone hotspot, home wifi, our own Internet
 # Sharing clients on bridge100/ap1. Hosts on the university subnet hold public
 # addresses and therefore do NOT match this.
@@ -126,6 +135,7 @@ pass in inet from $rfc1918 to $rfc1918
 # while timing out on v4.
 pass in inet6 from fc00::/7 to fc00::/7
 pass in inet6 from fe80::/10 to { fe80::/10, ff02::/16 }
+# <<< private-trust
 
 # --- narrow exceptions, any source -----------------------------------------
 

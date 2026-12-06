@@ -196,6 +196,42 @@ Note ALF canonicalises symlinks on =--add=, so =--check= keeps reporting "The
 application is not part of the firewall" for =/opt/homebrew/bin/mosh-server=
 even on a healthy setup. The resolved Cellar path is the line that matters.
 
+* Strict mode for untrusted Wi-Fi
+
+The normal ruleset trusts any private-to-private packet. That is right on a
+phone hotspot or at home and wrong on cafe or hotel Wi-Fi, which hands out
+private addresses too: every other guest counts as a private peer. *Strict
+mode* trusts private sources only on the Internet Sharing bridge and the two
+bridges after it (=bridge100= to =bridge102=; on mb2 the last two belong to
+local VMs) and from the tailnet. Everything else private is dropped.
+
+: publicnet-strict on       # on untrusted Wi-Fi
+: publicnet-strict off      # back to normal
+: publicnet-strict status   # which ruleset pf is enforcing
+
+All three need root, one =sudo -kA= each, because pfctl reads the loaded rules
+only through =/dev/pf=. =on= and =off= check that the file parses with no
+diagnostics, that loading it prints none, and that the anchor then holds the
+rule count the parse produced and reads as the intended mode. Source:
+[agfi:publicnet-strict], in =zshlang/auto-load/others/publicnet-pf.zsh=.
+
+- *How it is built.* The installer generates
+  =/etc/pf.anchors/com.user.publicnet.strict= from the same base file: the
+  block between the =>>> private-trust= and =<<< private-trust= markers is
+  replaced by [[file:com.user.publicnet.strict][com.user.publicnet.strict]], and the Tailscale fragment is appended
+  as for the normal one. Everything else (=pass out=, the DHCP and ND
+  bootstrap, urpf, needfrag) is the normal ruleset byte for byte, so the two
+  cannot drift. Re-run the installer after editing either file.
+- *Root-owned only.* =publicnet-strict= loads only the two files under
+  =/etc/pf.anchors=, and refuses either if it, or that directory, is not
+  root-owned or is group- or world-writable.
+- *It does not survive a reboot.* The boot job reloads =/etc/pf.conf=, which
+  loads the normal anchor, at boot and whenever =pf.conf= changes. Check
+  =status= after a macOS update.
+- *What it costs.* AirDrop and other peer-to-peer services over =awdl0= are
+  blocked too, as are printers and other devices on the same LAN. Add =awdl0=
+  to =strict_local_ifs= in the fragment if you want AirDrop in strict mode.
+
 * Install by hand
 
 ** 1. Anchor file
@@ -278,12 +314,14 @@ ICMPv6.
 
 * Rollback
 
+Strict mode alone: =publicnet-strict off=, or reboot.
+
 : sudo pfctl -d                                                   # immediate
 : sudo launchctl unload -w /Library/LaunchDaemons/com.user.publicnet.pf.plist
 : sudo rm /Library/LaunchDaemons/com.user.publicnet.pf.plist
 : sudo rm /usr/local/libexec/publicnet-pf-boot.sh /usr/local/libexec/com.user.publicnet.anchor
 : sudo cp /etc/pf.conf.bak-YYYYMMDD /etc/pf.conf
-: sudo rm /etc/pf.anchors/com.user.publicnet
+: sudo rm /etc/pf.anchors/com.user.publicnet /etc/pf.anchors/com.user.publicnet.strict
 : sudo networksetup -setv6automatic "USB 10/100/1000 LAN"
 
 Or just =install-publicnet-pf.zsh --uninstall=.
