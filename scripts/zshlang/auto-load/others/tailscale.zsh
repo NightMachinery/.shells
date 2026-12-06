@@ -54,7 +54,9 @@ function tailscale-fix-process-priority {
 
     #: Fork, setsid, then exec: the parent returns at once, and the child is
     #: outside this (possibly Tailscale SSH) session when tailscaled goes down.
-    local log=/tmp/tailscale-fix-process-priority.log
+    #: Under /var/log, which only root can write: root opens this file, and a
+    #: fixed name in /tmp could be a symlink planted to redirect that write.
+    local log=/var/log/tailscale-fix-process-priority.log
     reval-ec "$sudo_cmd[@]" /usr/bin/perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); exec @ARGV or die' -- \
         /bin/sh -c 'exec >"$3" 2>&1 < /dev/null
             sleep 1

@@ -1,16 +1,32 @@
+function h-cron-disabled-path {
+	: "usage: h-cron-disabled-path <user>
+Prints where crondisable keeps <user>'s crontab, creating the private directory."
+	#: Not a fixed name in /tmp: anyone could pre-create it or plant a symlink
+	#: there, and cronenable would install whatever crontab it found. A random
+	#: mktemp name would not do either, since cronenable must find the file
+	#: again, so it lives in a 0700 directory of our own.
+	local user="${1:?}"
+	local dir="${HOME}/.local/state/night/cron-disabled"
+
+	command mkdir -p -m 700 -- "${dir}" || return $?
+	command chmod 700 "${dir}" || return $?
+	print -r -- "${dir}/${user}.cron"
+}
 crondisable() {
 	local user="${1:-$(whoami)}"
-	local cronpath="/tmp/$user.cron.tmp"
+	local cronpath
+	cronpath="$(h-cron-disabled-path "$user")" || return $?
 	test -e "$cronpath" && {
 		ecerr "There is already a disabled crontab at $cronpath. Remove that manually if you want to proceed."
 		return 1
 	}
-	crontab -l -u $user > "$cronpath"
+	crontab -l -u $user > "$cronpath" || return $?
 	crontab -r -u $user
 }
 cronenable() {
 	local user="${1:-$(whoami)}"
-	local cronpath="/tmp/$user.cron.tmp"
+	local cronpath
+	cronpath="$(h-cron-disabled-path "$user")" || return $?
 	test -e "$cronpath" || {
 		ecerr "No disabled cron at $cronpath"
 		return 1

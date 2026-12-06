@@ -49,13 +49,22 @@ function chrome-history-get() {
     else
         google_history="$HOME/.config/google-chrome/Default/History"
     fi
-    assert cp -f "$google_history" /tmp/h
+    #: A private copy (mktemp makes it 0600), removed afterwards: the history
+    #: is personal, and a fixed name in /tmp was world-readable and could be a
+    #: symlink planted by someone else.
+    local history_copy
+    history_copy="$(command mktemp "${TMPDIR:-/tmp}/chrome-history.XXXXXX")" @RET
     local links
-    links="$(sqlite3 -separator $sep /tmp/h \
-        "select substr(title, 1, $cols), url
-     from urls order by last_visit_time desc" |
-        awk -F $sep '{printf "%-'$cols's  '$s2'\n", $1, $2}')" || {
-        ectrace @RET
+    {
+        assert command cp -f "$google_history" "${history_copy}" @RET
+        links="$(sqlite3 -separator $sep "${history_copy}" \
+            "select substr(title, 1, $cols), url
+         from urls order by last_visit_time desc" |
+            awk -F $sep '{printf "%-'$cols's  '$s2'\n", $1, $2}')" || {
+            ectrace @RET
+        }
+    } always {
+        command rm -f -- "${history_copy}"
     }
     if test -n "$query" ; then
         links="$(ec "$links" | rgbase "$query")" @RET # beware: rgbase always colors
