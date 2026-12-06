@@ -84,6 +84,15 @@ function nightsh-load-zshenv {
     #: searches PATH; [agfi:h-night-path-guard] warns if that ever differs.
     if [[ -x /usr/bin/sudo ]] ; then
         alias sudo=/usr/bin/sudo
+        #: Interactive shells on a Mac with the Touch ID askpass installed:
+        #: plain `sudo' asks through it (command shown, Touch ID, then the
+        #: password dialog). Not over SSH, not in non-interactive shells
+        #: (agents, BrishGarden), not where the helper is missing.
+        if [[ -o interactive && -r "${HOME}/scripts/zshlang/sudo-touchid.zsh" ]] ; then
+            source "${HOME}/scripts/zshlang/sudo-touchid.zsh" \
+                && h-night-sudo-touchid-usable-p \
+                && alias sudo=night-sudo-touchid
+        fi
     fi
     ##
 

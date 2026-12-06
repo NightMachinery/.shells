@@ -304,10 +304,20 @@ installation state on their own host. Installing hook definitions does not
 establish that the provider trusts or has executed them. After owner sign-in,
 review the hooks through the provider's normal interface.
 
-The shared Claude settings use `/usr/local/libexec/claude-askpass`. Install
-`pinentry-mac`, and link that path to `configFiles/claude-code/askpass.py` with
-executable permissions. Its password dialog is an owner interaction; do not
-invoke it during unattended setup. The shared settings declare the official
+The shared Claude settings use `/usr/local/libexec/claude-askpass`. It
+receives the sudo password, so install a root-owned copy of
+`configFiles/claude-code/askpass.py` there (not a link into this
+user-writable repository), and a root-owned copy of `pinentry-mac.app` in
+`/usr/local/libexec/`. Optionally add the Touch ID helper,
+`swift/claude_askpass_touchid.swift`, built, ad-hoc signed with the hardened
+runtime and installed root-owned as `/usr/local/libexec/claude-askpass-touchid`;
+then run `/usr/local/libexec/claude-askpass-touchid setup` once to store the
+sudo password in the login keychain, readable without a prompt by that binary
+only (`remove` deletes it; re-run `setup` after rebuilding the helper). With the
+helper installed, askpass asks for Touch ID with the sudo command in the sheet,
+and falls back to the password dialog; interactive local shells also send plain
+`sudo` through it ([agfi:night-sudo-touchid]). Its dialogs are owner
+interactions; do not invoke them during unattended setup. The shared settings declare the official
 `anthropics/claude-plugins-official` marketplace so new hosts discover the same
 plugin catalog. Install the enabled official clangd plugin
 with `claude plugin install clangd-lsp --marketplace
