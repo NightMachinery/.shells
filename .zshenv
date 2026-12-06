@@ -101,11 +101,33 @@ function nightsh-load-zshenv {
             typeset -g plugin_dir="$ANTIBODY_HOME"
         fi
 
+        #: zinit and each plugin are pinned to a known commit, so a fresh host
+        #: or a deleted checkout gets that commit, not whatever the author's
+        #: default branch holds that day. zinit uses `ver' only when it clones a
+        #: missing plugin: an existing checkout is loaded as it is and never
+        #: moved at startup. To bump one, in its checkout: `git fetch', read
+        #: `git log -p HEAD..origin/HEAD', `git checkout <sha>', and put the sha
+        #: here. [agfi:zinit-pins-status] lists checkouts that differ from their pin.
+        typeset -g night_zinit_self_pin=64fa4aef3ae517afe5444b24df9603e9d1a77a55
+        typeset -gA night_zinit_pins=(
+            mattmc3/zman 7867b0826cafbacda18b2abbb2a48ce10f230159
+            mafredri/zsh-async 3ba6e2d1ea874bfb6badb8522ab86c1ae272923d
+            zdharma-continuum/zui d0f18c96ff4f349b1aca39783ed89cf130b75a28
+            zdharma-continuum/fast-syntax-highlighting 7c390ee3bfa8069b8519582399e0a67444e6ea61
+            sindresorhus/pure 47c0c881f0e7cfdb5eaccd335f52ad17b897c060
+            unixorn/git-extra-commands 0f12d6bccaeab2b000c18a3d46dcbfedcc5f3478
+            zsh-users/zsh-autosuggestions a411ef3e0992d4839f0732ebeb9823024afaaaa8
+            zsh-users/zsh-completions 59560d43a41ecdb915096ef01ed5f19e67232bce
+            MichaelAquilina/zsh-you-should-use 13c86356553b80e0e0cbf1ecf6d82cfa79751b5a
+            Aloxaf/fzf-tab ff0ef4e2ea6de7177f009c9b91082825d38b9b95
+        )
+
         function zinit-start() {
             if [[ ! -f $HOME/.zinit/bin/zinit.zsh ]]; then
                 print -P "%F{33}▓▒░ %F{220}Installing %F{33}DHARMA%F{220} Initiative Plugin Manager (%F{33}zdharma/zinit%F{220})…%f"
                 command mkdir -p "$HOME/.zinit" && command chmod g-rwX "$HOME/.zinit"
                 command git clone https://github.com/zdharma-continuum/zinit "$HOME/.zinit/bin" && \
+                    command git -C "$HOME/.zinit/bin" checkout --quiet "${night_zinit_self_pin}" && \
                     print -P "%F{33}▓▒░ %F{34}Installation successful.%f%b" || \
                     print -P "%F{160}▓▒░ The clone has failed.%f%b"
             fi
@@ -136,8 +158,38 @@ function nightsh-load-zshenv {
             elif test -n "$antibody_enabled" ; then
                 antibody bundle "$@"
             elif test -n "$zinit_enabled" ; then
+                local pin="${night_zinit_pins[$1]}"
+                if test -n "${pin}" ; then
+                    zinit ice ver"${pin}"
+                fi
                 zinit light "$@"
             fi
+        }
+
+        function zinit-pins-status {
+            : "usage: zinit-pins-status
+Lists each pinned zinit plugin whose checkout is missing or not at its pin."
+            local plugins_dir="${ZINIT[PLUGINS_DIR]:-${HOME}/.local/share/zinit/plugins}"
+            local name dir head pin
+            local -i drift=0
+            for name in "${(@ko)night_zinit_pins}" "zinit" ; do
+                if [[ "${name}" == zinit ]] ; then
+                    dir="${HOME}/.zinit/bin"
+                    pin="${night_zinit_self_pin}"
+                else
+                    dir="${plugins_dir}/${name//\//---}"
+                    pin="${night_zinit_pins[${name}]}"
+                fi
+                if ! head="$(command git -C "${dir}" rev-parse HEAD 2>/dev/null)" ; then
+                    print -r -- "missing  ${name} (${dir})"
+                    drift=1
+                elif [[ "${head}" != "${pin}" ]] ; then
+                    print -r -- "differs  ${name}: at ${head[1,12]}, pinned ${pin[1,12]}"
+                    drift=1
+                fi
+            done
+            (( drift == 0 )) && print -r -- "all zinit pins match"
+            return "${drift}"
         }
 
         typeset -g DISABLE_DEFER=y
