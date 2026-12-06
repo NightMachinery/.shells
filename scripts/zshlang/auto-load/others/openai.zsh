@@ -88,22 +88,19 @@ function llm-openai-models-list {
 }
 ##
 function openai-billing-remaining {
-    pxa curl -X GET https://api.openai.com/dashboard/billing/credit_grants \
-     -H "Content-Type: application/json" \
-     -H "Authorization: Bearer ${openai_api_key}"
+    pxa curl-bearer "${openai_api_key}" -X GET https://api.openai.com/dashboard/billing/credit_grants \
+     -H "Content-Type: application/json"
 }
 
 function openai-billing-limits {
-    "$proxyenv" revaldbg curl --silent --fail -X GET \
-        "https://api.openai.com/dashboard/billing/subscription" \
-        -H "Authorization: Bearer ${openai_api_key}" |
+    "$proxyenv" curl-bearer "${openai_api_key}" --silent --fail -X GET \
+        "https://api.openai.com/dashboard/billing/subscription" |
         jq .
 }
 
 function h-openai-billing-usage {
-    "$proxyenv" revaldbg curl --silent --fail -X GET \
-        "https://api.openai.com/dashboard/billing/usage?start_date=2023-04-11&end_date=$(gdate '+%Y-%m-%d')" \
-        -H "Authorization: Bearer ${openai_api_key}" |
+    "$proxyenv" curl-bearer "${openai_api_key}" --silent --fail -X GET \
+        "https://api.openai.com/dashboard/billing/usage?start_date=2023-04-11&end_date=$(gdate '+%Y-%m-%d')" |
         jq .
 }
 ##
@@ -140,9 +137,8 @@ function openai-complete {
     fi
 
     local res
-    res="$(revaldbg curl --fail-with-body \
+    res="$(curl-bearer "${api_key}" --fail-with-body \
         --header 'Content-Type: application/json' \
-        --header "Authorization: Bearer ${api_key}" \
         --request POST \
         --data "$req" \
         "${opts[@]}" \

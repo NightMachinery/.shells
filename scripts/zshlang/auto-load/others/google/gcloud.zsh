@@ -1012,7 +1012,7 @@ function h-gcp-gpu-cpu-util-max {
     strftime -s start '%Y-%m-%dT%H:%M:%SZ' $(( EPOCHSECONDS - minutes * 60 )) || return $?
 
     local url="https://monitoring.googleapis.com/v3/projects/${gcp_gpu_project}/timeSeries"
-    command curl -s --max-time 30 -H "Authorization: Bearer ${token}" -G "$url" \
+    curl-bearer "${token}" -s --max-time 30 -G "$url" \
         --data-urlencode "filter=metric.type=\"compute.googleapis.com/instance/cpu/utilization\" AND resource.labels.instance_id=\"${id}\"" \
         --data-urlencode "interval.startTime=${start}" \
         --data-urlencode "interval.endTime=${end}" \

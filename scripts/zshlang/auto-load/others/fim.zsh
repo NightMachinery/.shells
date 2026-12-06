@@ -198,12 +198,11 @@ function fim-get-v1 {
     #: its own last line instead, so both halves of a failure -- the code and
     #: the API's own message -- are available to report.
     local res retcode=0
-    res="$(revaldbg curl \
+    res="$(curl-bearer "${api_key}" \
         --location \
         --max-time "${timeout}" \
         --header 'Content-Type: application/json' \
         --header 'Accept: application/json' \
-        --header "Authorization: Bearer ${api_key}" \
         --request POST \
         --data "${req}" \
         --write-out $'\n%{http_code}' \

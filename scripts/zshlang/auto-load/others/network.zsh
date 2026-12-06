@@ -18,8 +18,15 @@ function curl-ip {
 
     pbcopy "$(gq curl "$opts[@]" https://checkip.amazonaws.com)"
 
+    #: Not through `reval-ec': it echoes the whole command, token included, to
+    #: stderr. `curl-bearer' keeps the token out of curl's argv as well.
+    local -a ipinfo_cmd=(command curl)
+    if test -n "${ipinfo_api_token}" ; then
+        ipinfo_cmd=(curl-bearer "${ipinfo_api_token}")
+    fi
+
     local res res_json
-    if bool "${ipinfo:-y}" && res="$(reval-ec curl "$opts[@]" -H "Authorization: Bearer ${ipinfo_api_token}" https://ipinfo.io)" && res_json="$(ec $res | serr jq -e "$jq_opts[@]" .)" ; then
+    if bool "${ipinfo:-y}" && res="$("${ipinfo_cmd[@]}" "$opts[@]" https://ipinfo.io)" && res_json="$(ec $res | serr jq -e "$jq_opts[@]" .)" ; then
         ec $res_json
 
     else # ipinfo blocks Iranian IPs
@@ -161,7 +168,10 @@ function myip-ipapi {
     curlm "https://ipapi.co/json/" "$@" | command jq .
 }
 
-aliasfn myip-ipinfo curlm -H '"Authorization: Bearer ${ipinfo_api_token}"' https://ipinfo.io/ip
+function myip-ipinfo {
+    local -a curl_secret_headers_cmd=(curlm)
+    curl-bearer "${ipinfo_api_token}" https://ipinfo.io/ip "$@"
+}
 ##
 # opendns sometimes returns wrong results, but it is slightly faster
 alias myip-opendns='dig +short myip.opendns.com @208.67.222.222' # @resolver1.opendns.com

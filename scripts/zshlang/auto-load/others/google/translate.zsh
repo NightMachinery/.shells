@@ -66,8 +66,7 @@ function gcp-translate {
     local body
     body="$(jq -n --arg q "$text" --arg t "$target" --arg s "${gcp_translate_source}" \
         '{q: $q, target: $t, format: "text"} + (if $s == "" then {} else {source: $s} end)')" @RET
-    command curl -fsS -X POST \
-        -H "Authorization: Bearer ${token}" \
+    curl-bearer "${token}" -fsS -X POST \
         -H "x-goog-user-project: ${gcp_translate_project}" \
         -H 'Content-Type: application/json' \
         'https://translation.googleapis.com/language/translate/v2' \

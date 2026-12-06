@@ -46,8 +46,7 @@ function stt-file-chirp3 {
             jq -n --arg model "${gcp_stt_model}" --argjson langs "$lang_json" \
                 --rawfile content "${part}.b64" \
                 '{config: {model: $model, languageCodes: $langs, autoDecodingConfig: {}}, content: $content}' \
-            | command curl -fsS -X POST \
-                -H "Authorization: Bearer ${token}" \
+            | curl-bearer "${token}" -fsS -X POST \
                 -H "x-goog-user-project: ${gcp_translate_project}" \
                 -H 'Content-Type: application/json' \
                 --data @- "$url" \

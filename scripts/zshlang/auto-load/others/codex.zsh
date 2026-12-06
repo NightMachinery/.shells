@@ -772,11 +772,10 @@ function pioneer-responses-test-streaming {
     fi
 
     local body
-    body=$($proxyenv curl -s --max-time 60 \
+    body=$($proxyenv curl-bearer "${key}" -s --max-time 60 \
         -N https://api.pioneer.ai/v1/responses \
         -H "Content-Type: application/json" \
         -H "Accept: text/event-stream" \
-        -H "Authorization: Bearer ${key}" \
         -d "{\"model\":\"${model}\",\"input\":\"Reply with exactly STREAMOK\",\"stream\":true}" 2>&1)
 
     local delta_text
