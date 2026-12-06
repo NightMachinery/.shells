@@ -1,4 +1,4 @@
-export CLIPBOARD_RECORD_FILE=~/tmp/.clipboard
+export CLIPBOARD_RECORD_FILE="${CLIPBOARD_RECORD_FILE:-${HOME}/tmp/.clipboard}"
 ##
 function clipboard-record {
     ##
@@ -13,6 +13,8 @@ function clipboard-record {
 
     ecdate "$0: Started; file=$(gq $CLIPBOARD_RECORD_FILE)"
     clipboard-removedups
+    clipboard-prune @STRUE
+    local last_prune="${EPOCHSECONDS}"
 
     local old paste i counter=0
     while true ; do
@@ -53,6 +55,12 @@ function clipboard-record {
             counter=$(( counter + 1 ))
         fi
 
+        #: By the clock rather than the counter, which runs at 1 s on battery.
+        if (( EPOCHSECONDS - last_prune >= 3600 )) ; then
+            last_prune="${EPOCHSECONDS}"
+            clipboard-prune @STRUE
+        fi
+
         if test -n "$battery_p" ; then
             sleep $sleep_battery
         else
@@ -89,7 +97,11 @@ Succeed when the current clipboard item must not be recorded; REPLY says why."
 }
 
 function clipboard-add {
+    : "usage: clipboard-add <text>
+Append <text> (NUL-separated entries allowed) to the clipboard history."
     local i="$*" file="$CLIPBOARD_RECORD_FILE"
+    #: `keep' stamps the entries as seeds that clipboard-prune never drops.
+    local keep_p="${clipboard_add_keep_p:-n}"
     assert-args file @RET
     if test -z "$i" ; then
         return 0
@@ -99,37 +111,167 @@ function clipboard-add {
     #: @securityRisk This can send sensitive info to remote servers.
 
     if ! test -e "$file" ; then
-        touch "$file"
+        ( umask 077 && : >> "${file}" ) || return $?
         clipboard-init
     fi
 
     sync-append "$file" $'\0'"$i" @TRET
+
+    local stamp="${EPOCHSECONDS}"
+    if bool "${keep_p}" ; then
+        stamp=keep
+    fi
+    h-clipboard-stamps-add "${stamp}" "${i}" @STRUE
+}
+
+function h-clipboard-stamps-add {
+    : "usage: h-clipboard-stamps-add <stamp> <entries>
+Record <stamp> for each NUL-separated entry in the history's stamps file."
+    #: The history file has no room for timestamps that its readers (fzf
+    #: --read0, clipboard-tail) would not show or copy, so they live beside
+    #: it, one `<stamp> TAB <sha256 of the entry>' line per entry. <stamp> is
+    #: an epoch second, or `keep' for seed entries. See clipboard-prune.
+    local stamp="${1}" entries="${2}"
+    local file="${CLIPBOARD_RECORD_FILE}"
+    assert-args stamp file @RET
+    local stamps_file="${file}.stamps"
+
+    local -a hashes
+    hashes=( ${(f)"$(ecn "${entries}" |
+        command perl -MDigest::SHA=sha256_hex -0 -ne 'chomp; print sha256_hex($_), "\n" if length')"} ) @TRET
+    if (( ${#hashes} == 0 )) ; then
+        return 0
+    fi
+
+    if [[ ! -e "${stamps_file}" ]] ; then
+        #: Hashes of short secrets can be brute-forced, so keep it private.
+        ( umask 077 && : >> "${stamps_file}" ) || return $?
+    fi
+    local tab=$'\t'
+    sync-append "${stamps_file}" "${(pj.\n.)${(@)hashes/#/${stamp}${tab}}}"$'\n' @TRET
+}
+
+function clipboard-prune {
+    : "usage: clipboard-prune [<days>]
+Drop clipboard history entries recorded more than <days> (default 4) days ago."
+    #: Age comes from the stamps file (see h-clipboard-stamps-add). An entry
+    #: with no stamp (written before stamps existed, or by an old copy of this
+    #: code) is stamped now, so it goes <days> days later. On the first run,
+    #: the seed entries of clipboard-init (emails, emoji) are stamped `keep'
+    #: before that, so they stay.
+    #:
+    #: Both files are rewritten under their flocks into new files made with
+    #: umask 077 and renamed over the old ones, so they stay 0600 and a crash
+    #: leaves either the old or the new file.
+    local days="${1:-${clipboard_prune_days:-4}}"
+    local file="${CLIPBOARD_RECORD_FILE}"
+    assert-args file @RET
+    local stamps_file="${file}.stamps"
+
+    if [[ ! "${days}" =~ '^[0-9]+$' ]] ; then
+        ecerr "$0: <days> must be a whole number: ${days}"
+        return 2
+    fi
+    if [[ ! -e "${file}" ]] ; then
+        return 0
+    fi
+
+    if [[ ! -e "${stamps_file}" ]] ; then
+        ( umask 077 && : >> "${stamps_file}" ) || return $?
+        h-clipboard-stamps-add keep "$(h_clipboard_seed_entries_fetch_p=n h-clipboard-seed-entries)" @RET
+    fi
+
+    local script='
+use strict; use warnings;
+use Fcntl qw(:flock);
+use Digest::SHA qw(sha256_hex);
+my ($file, $stamps_file, $cutoff, $now) = @ARGV;
+open(my $rfh, "<", $file) or die "clipboard-prune: $file: $!\n";
+flock($rfh, LOCK_EX) or die "clipboard-prune: flock: $!\n";
+open(my $sfh, "<", $stamps_file) or die "clipboard-prune: $stamps_file: $!\n";
+flock($sfh, LOCK_EX) or die "clipboard-prune: flock: $!\n";
+my (%keep, %t);
+while (my $l = <$sfh>) {
+    chomp $l;
+    my ($s, $h) = split /\t/, $l, 2;
+    next unless defined $h && $h =~ /\A[0-9a-f]{64}\z/;
+    if ($s eq "keep") { $keep{$h} = 1 }
+    elsif ($s =~ /\A[0-9]+\z/) { $t{$h} = $s if !defined $t{$h} || $s > $t{$h} }
+}
+binmode $rfh;
+my $all = do { local $/; <$rfh> } // "";
+my (@out, %stamp_of, @order);
+my ($dropped, $stamped) = (0, 0);
+for my $e (split /\0/, $all) {
+    next if $e eq "";
+    my $h = sha256_hex($e);
+    my $s;
+    if ($keep{$h}) { $s = "keep" }
+    elsif (defined $t{$h}) {
+        if ($t{$h} < $cutoff) { $dropped++; next }
+        $s = $t{$h};
+    }
+    else { $s = $t{$h} = $now; $stamped++ }
+    push @out, $e;
+    push @order, $h unless exists $stamp_of{$h};
+    $stamp_of{$h} = $s;
+}
+my ($rtmp, $stmp) = ("$file.prune.$$", "$stamps_file.prune.$$");
+eval {
+    open(my $o, ">", $rtmp) or die "$rtmp: $!\n";
+    binmode $o;
+    print $o join("\0", @out) or die "$rtmp: $!\n";
+    close($o) or die "$rtmp: $!\n";
+    open(my $so, ">", $stmp) or die "$stmp: $!\n";
+    print $so "$stamp_of{$_}\t$_\n" for @order;
+    close($so) or die "$stmp: $!\n";
+    chmod(0600, $rtmp, $stmp) == 2 or die "chmod: $!\n";
+    rename($stmp, $stamps_file) or die "$stamps_file: $!\n";
+    rename($rtmp, $file) or die "$file: $!\n";
+    1;
+} or do { my $err = $@; unlink($rtmp, $stmp); die "clipboard-prune: $err" };
+printf "kept %d, dropped %d older than the cutoff, stamped %d new\n", scalar(@out), $dropped, $stamped;
+'
+    local out
+    out="$(umask 077 && command perl -e "${script}" -- "${file}" "${stamps_file}" \
+        "$(( EPOCHSECONDS - days * 86400 ))" "${EPOCHSECONDS}")" @RET
+    ecdate "$0: ${out}"
 }
 
 function clipboard-delall {
     local file="$CLIPBOARD_RECORD_FILE"
     assert-args file @RET
 
-    reval-ec command rm -rf "$file"
+    reval-ec command rm -rf "$file" "${file}.stamps"
     # reval-ec clipboard-init
 }
 
 function clipboard-init {
     local file="$CLIPBOARD_RECORD_FILE"
-    touch "$file" # ensures that we won't get into a loop
+    ( umask 077 && : >> "${file}" ) || return $? # ensures that we won't get into a loop
 
+    clipboard_add_keep_p=y clipboard-add "$(h-clipboard-seed-entries)"
+}
+
+function h-clipboard-seed-entries {
+    : "usage: h-clipboard-seed-entries
+Print the entries clipboard-init seeds the history with, NUL-separated."
+    #: Emails and text emoji from the attic, and every Unicode emoji. With
+    #: h_clipboard_seed_entries_fetch_p=n, a missing emoji repository is not
+    #: cloned.
+    local fetch_p="${h_clipboard_seed_entries_fetch_p:-y}"
     local i
 
     if test -e "$attic_emails"; then
         for i in "${(@ps.\C-^.)$(cat "$attic_emails")}" ; do
-            reval-ec clipboard-add "$(trim "$i")"
+            ecn "$(trim "$i")"$'\0'
         done
     fi
 
     if test -e "$attic_temoji"; then
         for i in "${(@ps.\C-^.)$(cat "$attic_temoji")}" ; do
             i=( "${(@f)i}" )
-            clipboard-add "${i[1]}"$'\C-^\t\t'"${i[2]}"
+            ecn "${i[1]}"$'\C-^\t\t'"${i[2]}"$'\0'
         done
     fi
 
@@ -141,11 +283,13 @@ function clipboard-init {
             # https://github.com/muan/unicode-emoji-json
             # https://gitlab.com/NightMachinary/unicode-emoji-json
             if test -e "$emoji_json" ; then
-                clipboard-add "$(cat "$emoji_json" | jq -r --nul-output --arg sep $'\C-^\t\t' 'keys[] as $k | "\($k)\($sep)\(.[$k] | .name + " (" + .group +" EMOJIS)" )"')"
+                cat "$emoji_json" | jq -r --nul-output --arg sep $'\C-^\t\t' 'keys[] as $k | "\($k)\($sep)\(.[$k] | .name + " (" + .group +" EMOJIS)" )"'
             else
                 ectrace "emoji_trace does not exist" "$emoji_json"
             fi
 
+            break
+        elif ! bool "${fetch_p}" ; then
             break
         elif isMe ; then
             pushf ~cod/misc @RET

@@ -28,3 +28,24 @@ printed, written or pushed; the pane shows `[concealed item skipped]` instead.
 If the check itself fails, the item is skipped as well, with
 `[pasteboard check failed ...]`, so a broken helper shows up in the pane rather
 than quietly recording secrets.
+
+## Entries are kept for four days
+
+The history file is a list of NUL-separated entries, read as-is by
+`fzf --read0` and `clipboard-tail`, so it has no place for a timestamp that
+would not end up on screen or in the pasted text. The timestamps live beside
+it instead, in `$CLIPBOARD_RECORD_FILE.stamps` (also 0600): one
+`<epoch seconds> TAB <sha256 of the entry>` line per entry, written by
+[agfi:clipboard-add]. Seed entries that [agfi:clipboard-init] adds to a new
+history (emails and text emoji from the attic, the Unicode emoji list) are
+stamped `keep` instead and never expire.
+
+[agfi:clipboard-prune] drops entries whose newest stamp is more than four days
+old (`clipboard-prune <days>` for another age). The recorder runs it at start
+and then hourly. It rewrites both files under their locks into new files made
+with umask 077 and renames them into place.
+
+Old history files keep working. An entry with no stamp (written before stamps
+existed, or by a copy of this code that predates them) is stamped at the next
+prune, so it is dropped four days after that. The first prune on a history
+without a stamps file stamps the seed entries `keep` before it does so.
