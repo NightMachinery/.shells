@@ -180,7 +180,10 @@ function ssh-p() {
     ##
     ssh "$@"
   else
-    sshpass -p "$pass" ssh "$@"
+    #: Through the environment of sshpass alone (`-e' reads SSHPASS), not
+    #: `-p', which puts the password in argv for `ps' to show. This used to
+    #: pass `$pass', which is never set, so it sent an empty password.
+    SSHPASS="${password}" sshpass -e ssh "$@"
   fi
 }
 ##
