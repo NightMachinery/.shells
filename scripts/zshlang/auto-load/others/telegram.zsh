@@ -33,15 +33,20 @@ function tsend-tracked {
 }
 
 function tsend-retract {
-    : "usage: tsend-retract <dest> <tombstone> <id>...; deletes the messages, or edits each down to <tombstone> where Telegram refuses (a bot cannot delete after 48 hours, but can always edit its own)"
+    : "usage: tsend-retract <dest> <tombstone> <id>...; deletes the messages, or edits each down to <tombstone> where Telegram refuses (a bot cannot delete after 48 hours, but can always edit its own). A message already gone (deleted by hand) counts as retracted."
     local dest="${1}" tombstone="${2}"
     local -a ids=( "${@[3,-1]}" )
     test -n "$dest" && (( ${#ids} )) || return 1
 
     reval-timeout 60 tsend delete -- "$dest" "${ids[@]}" && return 0
-    local id
+    local id err
     for id in "${ids[@]}" ; do
-        reval-timeout 60 tsend edit -- "$dest" "$id" "$tombstone" || return 1
+        err="$(reval-timeout 60 tsend edit -- "$dest" "$id" "$tombstone" 2>&1 >/dev/null)" && continue
+        #: The delete failed for it too, so the message no longer exists:
+        #: there is nothing left to take back, and retrying cannot change that.
+        [[ "$err" == *MessageIdInvalid* ]] && continue
+        print -ru2 -- "$err"
+        return 1
     done
 }
 

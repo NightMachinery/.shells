@@ -18,13 +18,14 @@
             "${notif_ignore_dnd_p}" "${notif_tlg}" "${notif_on_click[@]}" > "${fixture}/card"
     }
     function notif-os-remove { print -r -- "${notif_app}:$1" > "${fixture}/removed"; }
-    #: Telegram, faked: sends print id 501; deletes fail when test_delete_fails is set.
-    local test_delete_fails=''
+    #: Telegram, faked: sends print id 501; deletes fail when test_delete_fails is
+    #: set, and edits too when test_edit_fails names Telegram's error.
+    local test_delete_fails='' test_edit_fails=''
     function tsend {
         print -r -- "${(j:|:)@}" >> "${fixture}/tsend"
         case "$1" in
             delete) test -z "${test_delete_fails}" ;;
-            edit) ;;
+            edit) test -z "${test_edit_fails}" || { print -ru2 -- "tsend: Cannot edit: ${test_edit_fails}"; return 1; } ;;
             *) print -r -- 501 ;;
         esac
     }
@@ -93,7 +94,16 @@
     test_delete_fails=y
     payload ask blocked true remote $'example-chat\t501' answer | agent-desk-dismiss || exit 1
     check dismiss-remote-old "$(tsend-calls)" $'delete|--|example-chat|501\nedit|--|example-chat|501|✓ answered: Which split for the rerun?'
-    test_delete_fails=''
+    #: Deleted by hand already: nothing is left to take back, which is success.
+    test_edit_fails=MessageIdInvalidError
+    payload ask blocked true remote $'example-chat\t501' answer | agent-desk-dismiss 2>/dev/null ||
+        { print -ru2 -- "FAIL: dismiss of a message already gone"; exit 1; }
+    tsend-calls >/dev/null
+    test_edit_fails=FloodWaitError
+    payload ask blocked true remote $'example-chat\t501' answer | agent-desk-dismiss 2>/dev/null &&
+        { print -ru2 -- "FAIL: dismiss succeeded on another Telegram error"; exit 1; }
+    tsend-calls >/dev/null
+    test_delete_fails='' test_edit_fails=''
 
     away=y
     agent-desk-away-p || exit 1
