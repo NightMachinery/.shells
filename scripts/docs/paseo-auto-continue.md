@@ -1,7 +1,10 @@
 # Auto-continue for Paseo
 
-The shared `/auto-continue` skill recognizes `PASEO_AGENT_ID` and registers
-that Paseo agent instead of a terminal. It supports Claude (Default), Claude
+The shared `/auto-continue` skill recognizes a Paseo agent and registers it
+instead of a terminal: `PASEO_AGENT_ID`, or in an OpenCode agent's shell,
+which has none, what `agent-desk whoami --paseo-id` prints (agent-desk maps
+`OPENCODE_SESSION_ID` to the agent through Paseo's records; nothing here
+repeats that lookup). It supports Claude (Default), Claude
 (Work), and Codex providers, including aliases with their own `CODEX_HOME`.
 Enable it explicitly or set `paseo.default_auto_continue` in agent-quotas to
 enable recently active main agents with no prior decision. The default option

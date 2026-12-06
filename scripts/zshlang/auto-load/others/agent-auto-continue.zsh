@@ -533,13 +533,28 @@ function h-agent-auto-continue-daemon-p {
     command agent-quotas health >/dev/null 2>&1
 }
 
+function h-agent-own-paseo-id {
+    #: This session's Paseo agent id, or nothing: PASEO_AGENT_ID, else what
+    #: `agent-desk whoami --paseo-id' says (an OpenCode agent's shell has no
+    #: PASEO_AGENT_ID; agent-desk finds it through Paseo's records, the one
+    #: place that lookup lives).
+    ##
+    if [[ -n "${PASEO_AGENT_ID:-}" ]] ; then
+        print -r -- "${PASEO_AGENT_ID}"
+    elif (( ${+commands[agent-desk]} )) ; then
+        command agent-desk whoami --paseo-id 2>/dev/null
+    fi
+}
+
 function agent-auto-continue-on {
     if h-agent-auto-continue-daemon-p ; then
         command agent-quotas continue on "$@"
         return $?
     fi
-    if [[ -n "${PASEO_AGENT_ID:-}" ]] ; then
-        paseo-auto-continue-on "$@"
+    local own_paseo
+    own_paseo="$(h-agent-own-paseo-id)"
+    if [[ -n "${own_paseo}" ]] ; then
+        PASEO_AGENT_ID="${own_paseo}" paseo-auto-continue-on "$@"
         return $?
     fi
     : "usage: agent-auto-continue-on [--frontmost]
@@ -617,8 +632,10 @@ function agent-auto-continue-off {
         command agent-quotas continue off "$@"
         return $?
     fi
-    if [[ -n "${PASEO_AGENT_ID:-}" ]] ; then
-        paseo-auto-continue-off "$@"
+    local own_paseo
+    own_paseo="$(h-agent-own-paseo-id)"
+    if [[ -n "${own_paseo}" ]] ; then
+        PASEO_AGENT_ID="${own_paseo}" paseo-auto-continue-off "$@"
         return $?
     fi
     : "usage: agent-auto-continue-off
@@ -679,8 +696,10 @@ function agent-auto-continue-status {
         command agent-quotas continue status "$@"
         return $?
     fi
-    if [[ -n "${PASEO_AGENT_ID:-}" ]] ; then
-        paseo-auto-continue-status "$@"
+    local own_paseo
+    own_paseo="$(h-agent-own-paseo-id)"
+    if [[ -n "${own_paseo}" ]] ; then
+        PASEO_AGENT_ID="${own_paseo}" paseo-auto-continue-status "$@"
         return $?
     fi
     : "usage: agent-auto-continue-status
