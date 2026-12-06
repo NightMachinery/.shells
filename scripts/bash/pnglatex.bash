@@ -53,9 +53,19 @@ function box {
     fi
 }
 
+# The temporary directory of a run; empty until generate makes it.
+#
+# Not TMPDIR: that is the system's per-user temp directory, and clean runs
+# from the SIGINT/SIGTERM trap, so a Ctrl-C outside generate (where TMPDIR
+# was not shadowed by a local) deleted the whole macOS temp dir.
+PNG_TMP=''
+
 # Remove temporary files.
 function clean {
-    rm -rf $TMPDIR
+    if [ -n "$PNG_TMP" ] && [ -d "$PNG_TMP" ]; then
+        rm -rf -- "$PNG_TMP"
+    fi
+    PNG_TMP=''
 }
 
 # Get screen's dpi.
@@ -89,11 +99,10 @@ function generate {
     local BEGINENV
     local ENDENV
     local PREFIX
-    local TMPDIR
     local SUFFIX
 
-    TMPDIR="$(gmktemp -d)"
-    TEXFILE="$(gmktemp -p $TMPDIR tXXX.tex)"
+    PNG_TMP="$(gmktemp -d)"
+    TEXFILE="$(gmktemp -p "$PNG_TMP" tXXX.tex)"
 
     if [ "$ENVIRONMENT" = '$' ] || [ "$ENVIRONMENT" = '$$' ]; then
         BEGINENV=$ENVIRONMENT
@@ -131,7 +140,7 @@ function generate {
         cat $TEXFILE > $LOGFILE
     fi
 
-    latex -halt-on-error -interaction=nonstopmode -output-directory=$TMPDIR $TEXFILE \
+    latex -halt-on-error -interaction=nonstopmode -output-directory="$PNG_TMP" $TEXFILE \
         | tee -a $LOGFILE \
         | sed -n '/^!/,/^ /p' >&2
 
