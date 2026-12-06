@@ -17,20 +17,57 @@ function chronic-certs {
 }
 
 function chronic-update {
+    : "usage: chronic-update
+Update codex, uv tools, pip packages, yt-dlp, tldr and brew, at most weekly."
+    #: chronic-all runs at every login (and Kitty start), but this part
+    #: fetches and runs code from the network, so it runs at most once per
+    #: chronic_update_interval seconds (a week), and the Python updates take
+    #: only releases at least chronic_update_cooldown_days (7) days old; see
+    #: docs/install-cooldown.md. `deus chronic-update' skips both.
+    local cooldown_days="${chronic_update_cooldown_days:-7}"
+    local interval="${chronic_update_interval:-$(( 7 * 86400 ))}"
+    local stamp_file="${chronic_update_stamp_file:-${HOME}/.local/state/chronic-update.last}"
+
+    zmodload zsh/datetime
+    if ! isDeus && [[ -r "${stamp_file}" ]] ; then
+        local last="$(<"${stamp_file}")"
+        if [[ "${last}" =~ '^[0-9]+$' ]] && (( EPOCHSECONDS - last < interval )) ; then
+            ecgray "$0: skipped; last ran $(( (EPOCHSECONDS - last) / 3600 ))h ago (deus to force)"
+            return 0
+        fi
+    fi
+
+    local cutoff span
+    cutoff="$(install-cooldown-cutoff "${cooldown_days}")" @RET
+    span="$(install-cooldown-cutoff --span "${cooldown_days}")" @RET
+    if [[ -z "${span}" ]] ; then
+        #: deus: the latest. uv stores the cooldown in each tool's receipt and
+        #: reuses it, so lift it explicitly rather than leave it unset.
+        span="$(deusvult='' install-cooldown-cutoff 0)" @RET
+    fi
+    local uv_pip_opts=()
+    if [[ -n "${cutoff}" ]] && isdefined-cmd uv ; then
+        #: pip-install goes through `uv pip'; plain pip has no such option.
+        uv_pip_opts=(--exclude-newer "${cutoff}")
+    fi
+
     codex-install
 
     #: CLI tools (fanficfare, pytube, spotdl, ...) are uv tools; see
     #: [[NIGHTDIR:docs/python-envs.md]]. Libraries stay in the conda env.
-    uv-tools-upgrade
-    pip-install cloudscraper tzdata ytmusicapi youtube-dl spotipy
+    UV_EXCLUDE_NEWER="${span}" uv-tools-upgrade
+    pip-install "${uv_pip_opts[@]}" cloudscraper tzdata ytmusicapi youtube-dl spotipy
 
-    yt-dlp-update
+    #: yt-dlp-update with the cooldown. The `youtube-dl' function still
+    #: updates yt-dlp to the latest on each use (youtube_dl_autoupdate_p).
+    reval-ecgray pip-install "${uv_pip_opts[@]}" "yt-dlp[default,curl-cffi]"
 
     # $proxyenv yt-dlp --update-to nightly
 
     tldr --update
 
     ##
+    #: brew has no release cooldown.
     brew update
 
     if isServer ; then
@@ -44,6 +81,10 @@ function chronic-update {
         # brew upgrade microsoft-edge @STRUE #: needs @sudo
     fi
     ##
+
+    ( umask 077 && print -r -- "${EPOCHSECONDS}" >| "${stamp_file}.tmp.$$" &&
+        command mv -f "${stamp_file}.tmp.$$" "${stamp_file}" ) ||
+        ecerr "$0: could not record the run in ${stamp_file}"
 }
 
 function chronic-backup {

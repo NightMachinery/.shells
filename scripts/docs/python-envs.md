@@ -55,6 +55,8 @@ that env cannot break a tool.
 - [agfi:chronic-update] upgrades the tools through [agfi:uv-tools-upgrade],
   which skips the ones in `uv_tools_upgrade_skip` (BrishGarden by default):
   upgrading a running server's venv swaps files underneath it.
+  It runs weekly and takes releases at least seven days old; see
+  [install-cooldown.md](install-cooldown.md).
 - A tool that Homebrew already ships (`ocrmypdf`, `googler`,
   `speedtest-cli`) stays a brew formula, not a uv tool.
 - `pi` ([agfi:pip-install]) installs into the env that owns the `python3`
