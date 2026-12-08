@@ -134,6 +134,14 @@ def main():
                                     'published_display':'1400/Mehr7/3 Saturday 25/September9/2021'})
             page.route('**/api/catalog*',lambda route:route.fulfill(json=videos))
             page.route('**/api/episode-date',episode_date)
+            older=deepcopy(videos)
+            older.pop('episode_date_lookup')
+            older['episodes'][1].pop('published_estimate_display')
+            older['episodes'][1]['published_estimate']='20210925'
+            page.route('**/api/catalog*',lambda route:route.fulfill(json=older),times=1)
+            page.goto(f'http://127.0.0.1:{server.server_port}/')
+            page.get_by_text('Around 1400 Jalali / 2021 Gregorian').wait_for()
+            assert page.get_by_role('button',name='Check exact date').count()==0
             page.goto(f'http://127.0.0.1:{server.server_port}/')
             page.wait_for_selector('.episode')
             row=page.locator('.episode').first

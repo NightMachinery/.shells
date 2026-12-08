@@ -30,6 +30,18 @@ function displayTitle(e) {
   return e.display_title || e.title;
 }
 const dateLookups = new Map();
+const jalaliYearFormat = new Intl.DateTimeFormat('en-u-ca-persian', {year:'numeric', timeZone:'UTC'});
+function estimatedEpisodeYear(episode) {
+  if (episode.published_estimate_display) return episode.published_estimate_display;
+  const raw = episode.published_estimate;
+  if (!raw || !/^\d{8}$/.test(raw)) return '';
+  const year = raw.slice(0,4);
+  const day = new Date(`${year}-${raw.slice(4,6)}-${raw.slice(6,8)}T00:00:00Z`);
+  if (!Number.isFinite(day.getTime())) return '';
+  const jalali = jalaliYearFormat.formatToParts(day).find(part => part.type === 'year')?.value;
+  return jalali && jalaliYearFormat.resolvedOptions().calendar === 'persian'
+    ? `Around ${jalali} Jalali / ${year} Gregorian` : `Around ${year} Gregorian`;
+}
 function calendarTile(day, month, year, caption, kind) {
   const tile = node('span', undefined, 'calendar-tile ' + kind);
   const detail = node('span', undefined, 'calendar-detail');
@@ -54,13 +66,16 @@ function renderEpisodeDate(episode, catalog) {
     const label = episode.source_label === 'Telegram' ? 'Original post date' : 'Original upload date';
     date.title = `${label}: ${episode.published_display}`;
     line.append(date);
-  } else if (catalog.episode_date_lookup && !episode.local) {
-    line.classList.add('date-estimate');
+  } else {
+    const estimate = estimatedEpisodeYear(episode);
+    const canCheck = catalog.episode_date_lookup && !episode.local;
+    if (estimate || canCheck) line.classList.add('date-estimate');
+    if (estimate) line.append(node('span', estimate));
+    if (!canCheck) return line;
     const key = `${catalog.current_podcast}:${episode.id}`;
     const lookup = dateLookups.get(key);
-    if (episode.published_estimate_display) line.append(node('span', episode.published_estimate_display));
     const check = button(lookup?.pending ? 'Checking date…' :
-      episode.published_estimate_display ? 'Check exact date' : 'Find upload date', async () => {
+      estimate ? 'Check exact date' : 'Find upload date', async () => {
       dateLookups.set(key, {pending:true});
       state.pending++;
       render();
