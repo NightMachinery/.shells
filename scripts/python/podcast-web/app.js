@@ -29,6 +29,51 @@ function duration(n){if(!n)return '';const m=Math.floor(n/60);return m>=60?`${Ma
 function displayTitle(e) {
   return e.display_title || e.title;
 }
+const dateLookups = new Map();
+function renderEpisodeDate(episode, catalog) {
+  const line = node('div', undefined, 'episode-date');
+  if (episode.published_display) {
+    const date = node('time');
+    const [jalali, ...gregorian] = episode.published_display.split(' ');
+    date.append(node('span', jalali), ' ', node('span', gregorian.join(' ')));
+    const raw = episode.published.replace(/-/g, '');
+    date.dateTime = `${raw.slice(0,4)}-${raw.slice(4,6)}-${raw.slice(6,8)}`;
+    date.title = episode.source_label === 'Telegram' ? 'Original post date' : 'Original upload date';
+    line.append(date);
+  } else if (catalog.episode_date_lookup && !episode.local) {
+    const key = `${catalog.current_podcast}:${episode.id}`;
+    const lookup = dateLookups.get(key);
+    if (episode.published_estimate_display) line.append(node('span', episode.published_estimate_display));
+    const check = button(lookup?.pending ? 'Checking date…' :
+      episode.published_estimate_display ? 'Check exact date' : 'Find upload date', async () => {
+      dateLookups.set(key, {pending:true});
+      state.pending++;
+      render();
+      try {
+        const date = await request('episode-date', {id:episode.id});
+        if (state.data?.current_podcast === catalog.current_podcast) {
+          const current = state.data.episodes.find(e => e.id === episode.id);
+          if (current) Object.assign(current, date);
+        }
+        dateLookups.delete(key);
+      } catch (error) {
+        dateLookups.set(key, {error:error.message});
+      } finally {
+        state.pending--;
+        render();
+      }
+    }, 'date-lookup');
+    check.disabled = !!lookup?.pending;
+    check.setAttribute('aria-label', `${check.textContent} for ${displayTitle(episode)}`);
+    line.append(check);
+    if (lookup?.error) {
+      const error = node('span', lookup.error, 'date-error');
+      error.setAttribute('role', 'status');
+      line.append(error);
+    }
+  }
+  return line;
+}
 function render() {
   if(!state.data)return;
   renderPlaylistCache();
@@ -97,14 +142,11 @@ $('show-all').textContent = `Show all ${sourceEpisodes.length.toLocaleString()}`
     const check=node('input');check.type='checkbox';check.checked=state.selected.has(e.id);
     check.setAttribute('aria-label',`Select ${displayTitle(e)}`);
     check.onchange=()=>{check.checked?state.selected.add(e.id):state.selected.delete(e.id);selectedCount();};
-    const body=node('div',undefined,'episode-content');body.dir='auto';
+    const body=node('div',undefined,'episode-content');
     const title=node('h3',displayTitle(e));title.dir='auto';body.append(title);
+    const date = renderEpisodeDate(e, d);
+    if (date.childNodes.length) body.append(date);
     const meta=node('div',undefined,'meta');meta.dir='ltr';
-    if(e.published_display){
-      const date=node('time',e.published_display),raw=e.published.replace(/-/g,'');
-      date.dateTime=`${raw.slice(0,4)}-${raw.slice(4,6)}-${raw.slice(6,8)}`;
-      date.dir='ltr';date.title='Original upload date';meta.append(date);
-    }
     if(e.duration)meta.append(node('span',duration(e.duration),'episode-length'));
     if(sortByViews && Number.isFinite(e.view_count))meta.append(node('span',`${e.view_count.toLocaleString()} ${e.view_count===1?'view':'views'}`,'episode-views'));
     if(e.is_short)meta.append(node('span','YouTube Short','badge'));

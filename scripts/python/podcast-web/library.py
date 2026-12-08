@@ -482,7 +482,6 @@ class Library:
                     logging.exception("Feed is temporarily unavailable; retaining its previous aggregate")
 
     def poll_auto(self, identifier):
-        from yt_dlp import YoutubeDL
         with self.db() as db:
             row = db.execute("SELECT * FROM podcasts WHERE id=?", (identifier,)).fetchone()
         if row is None or not row["auto_download"]:
@@ -492,9 +491,8 @@ class Library:
             if catalog.source_type == "telegram":
                 info = {"entries": catalog.recent_entries()}
             else:
-                with YoutubeDL({"extract_flat": "in_playlist", "playlistend": 50, "skip_download": True,
-                            "quiet": True, "socket_timeout": 30, "retries": 1}) as ydl:
-                    info = ydl.extract_info("https://www.youtube.com/playlist?list=UU" + identifier[2:], download=False)
+                info = catalog.extract("https://www.youtube.com/playlist?list=UU" + identifier[2:],
+                                       playlistend=50, retries=1)
             from server import EPISODE
             entries = [e for e in info.get("entries", []) if e and EPISODE.fullmatch(e.get("id", ""))]
             with self.lock, self.db() as db:

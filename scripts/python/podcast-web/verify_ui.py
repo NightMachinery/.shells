@@ -62,8 +62,10 @@ def main():
                 page.goto(f'http://127.0.0.1:{server.server_port}/');page.wait_for_selector('.episode')
                 page.wait_for_function("document.getElementById('podcast-cover').naturalWidth === 512")
                 assert page.locator('#count').inner_text()=='(89 of 90)'
-                assert 'September9/2024' in page.locator('.meta time').first.inner_text()
-                assert 'Shahrivar6/31' in page.locator('.meta time').first.inner_text()
+                assert page.locator('.episode-date time').first.inner_text() == (
+                    '1403/Shahrivar6/31 Saturday 21/September9/2024'
+                )
+                assert page.locator('.episode-date time').first.get_attribute('datetime') == '2024-09-21'
                 assert not any('.mp3' in t or '_' in t for t in page.locator('.episode h3').all_text_contents())
                 page.get_by_text('YouTube sign-in', exact=True).click()
                 sign_in=page.get_by_role('link', name='Sign in to YouTube')
@@ -118,6 +120,28 @@ def main():
                 assert not errors,errors
                 results.append({'viewport':name,'stable_manual_and_auto_downloads':'passed','refresh_hides_completed':'passed','sticky_and_bottom_paging':'passed','dual_dates':'passed','overflow':'none'})
                 context.close()
+            page=browser.new_page(viewport={'width':390,'height':900})
+            videos=deepcopy(fixture)
+            videos['source_type']='youtube'
+            videos['episode_date_lookup']=True
+            episode=videos['episodes'][1]
+            episode.update(published=None, published_display='',
+                           published_estimate_display='Around 1400 Jalali / 2021 Gregorian')
+            def episode_date(route):
+                assert route.request.post_data_json['id']==episode['id']
+                route.fulfill(json={'published':'20210925',
+                                    'published_display':'1400/Mehr7/3 Saturday 25/September9/2021'})
+            page.route('**/api/catalog*',lambda route:route.fulfill(json=videos))
+            page.route('**/api/episode-date',episode_date)
+            page.goto(f'http://127.0.0.1:{server.server_port}/')
+            page.wait_for_selector('.episode')
+            row=page.locator('.episode').first
+            assert row.get_by_text('Around 1400 Jalali / 2021 Gregorian').is_visible()
+            row.get_by_role('button',name='Check exact date').click()
+            row.locator('time').wait_for()
+            assert row.get_by_text('1400/Mehr7/3 Saturday 25/September9/2021').is_visible()
+            assert row.locator('time').get_attribute('datetime')=='2021-09-25'
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             browser.close()
     finally:server.shutdown();server.server_close()
     print(json.dumps(results))

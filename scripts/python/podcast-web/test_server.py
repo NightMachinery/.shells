@@ -67,6 +67,28 @@ class CatalogTests(unittest.TestCase):
         rows = [e for e in snap["episodes"] if e["audio_url"]]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["id"], ID)
+        self.assertEqual(rows[0]["published"], "20200203")
+
+    def test_playlist_estimate_stays_separate_from_exact_upload_date(self):
+        self.catalog.extract = lambda url: {"entries": [{"id": ID, "timestamp": 1632592800}]}
+        self.catalog.refresh("uploads")
+        row = self.catalog.snapshot()["episodes"][0]
+        self.assertIsNone(row["published"])
+        self.assertEqual(row["published_display"], "")
+        self.assertEqual(row["published_estimate_display"], "Around 1400 Jalali / 2021 Gregorian")
+
+        with patch.object(self.catalog, "extract", return_value={"upload_date": "20210925"}) as extract:
+            exact = self.catalog.lookup_date(ID)
+            self.assertEqual(exact["published"], "20210925")
+            self.assertEqual(exact["published_display"], "1400/Mehr7/3 Saturday 25/September9/2021")
+            self.assertFalse(extract.call_args.kwargs["extract_flat"])
+            self.assertEqual(self.catalog.lookup_date(ID), exact)
+            extract.assert_called_once()
+
+        self.catalog.refresh("uploads")
+        row = self.catalog.snapshot()["episodes"][0]
+        self.assertEqual(row["published"], "20210925")
+        self.assertNotIn("published_estimate_display", row)
 
     def test_complete_catalog_playlist_and_failed_refresh_preserves_cache(self):
         entries = [{"id": f"{i:011d}", "title": f"Episode {i}", "view_count": i} for i in range(123)]

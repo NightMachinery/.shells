@@ -39,6 +39,16 @@ def format_upload_date(value):
             f"{WEEKDAYS[date.weekday()]} {date.day}/{GREGORIAN_MONTHS[date.month-1]}{date.month}/{date.year}")
 
 
+@lru_cache(maxsize=4096)
+def format_estimated_year(value):
+    date = parse_upload_date(value)
+    if date is None:
+        return ""
+    import jdatetime
+    jalali = jdatetime.date.fromgregorian(date=date)
+    return f"Around {jalali.year} Jalali / {date.year} Gregorian"
+
+
 def append_upload_date(description, value):
     description = description or ""
     suffix = format_upload_date(value)

@@ -84,6 +84,12 @@ Each list shows its visible and total episode counts. Filter checkboxes include
 downloaded/archived counts for the selected playlist, and a summary explains hidden
 episodes. YouTube Shorts are hidden by default using Shorts URLs and a cached channel Shorts tab, never duration guesses. Minimum and maximum lengths use minutes (inclusive, decimals allowed); unknown lengths are excluded while a limit is set. These filters are saved in the browser. “Show all” clears search, length limits and all hide filters. The Shorts index refreshes on startup when missing, every six hours, or with Refresh catalog.
 
+Episode rows show exact upload or post dates in the named-month Jalali and
+Gregorian format used by `now`. YouTube's compact catalog often provides only
+relative timing, shown as an estimated year when available. Choose **Check exact
+date** or **Find upload date** to fetch and save the exact date for a YouTube
+episode. The catalog also fills dates from existing tagged audio and downloads.
+
 Downloads run one at a time, preserve the existing M4A format, include a video ID
 in the filename, update the existing feed atomically, and append to the CLI's
 `.downloaded.txt`. Existing files are matched by video ID or normalized title,

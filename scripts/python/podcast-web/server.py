@@ -18,7 +18,7 @@ import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote, unquote, urlsplit, parse_qs
 import xml.etree.ElementTree as ET
-from podcast_dates import append_upload_date, format_upload_date
+from podcast_dates import append_upload_date, format_estimated_year, format_upload_date, parse_upload_date
 from download_support import DownloadLogger, safe_log, youtube_needs_login
 from presentation import cover_url, episode_title, image_bytes, mark_feed_updated, set_cover, set_duration
 
@@ -34,6 +34,7 @@ def normalized(title):
 
 class Catalog:
     source_type = "youtube"
+    date_lookup_slot = threading.Lock()
 
     @property
     def artwork_url(self):
@@ -74,7 +75,7 @@ class Catalog:
         self.busy = set()
         self.refreshes = {}
         self.last_scan = 0
-        self.audio_by_id, self.audio_by_title = {}, {}
+        self.audio_by_id, self.audio_by_title, self.audio_dates = {}, {}, {}
         self.file_cache = {}
         with self.db() as db:
             db.executescript("""
@@ -98,16 +99,22 @@ class Catalog:
                 # Backfill counts on the next catalog refresh while keeping all cached episodes.
                 db.execute("ALTER TABLE episodes ADD COLUMN view_count INTEGER")
                 db.execute("DELETE FROM sources WHERE id='uploads'")
+            if "published_estimate" not in columns:
+                db.execute("ALTER TABLE episodes ADD COLUMN published_estimate TEXT")
+                if self.source_type == "youtube":
+                    db.execute("DELETE FROM sources WHERE id='uploads'")
 
     def db(self):
         db = sqlite3.connect(self.state / "catalog.sqlite", timeout=30)
         db.row_factory = sqlite3.Row
         return Transaction(db)
 
-    def extract(self, url):
+    def extract(self, url, **options):
         from yt_dlp import YoutubeDL
-        with YoutubeDL({"extract_flat": "in_playlist", "skip_download": True, "quiet": True,
-                        "ignoreerrors": False, "socket_timeout": 30, "retries": 2}) as ydl:
+        defaults = {"extract_flat": "in_playlist", "skip_download": True, "quiet": True,
+                    "ignoreerrors": False, "socket_timeout": 30, "retries": 2,
+                    "extractor_args": {"youtubetab": {"approximate_date": ["true"]}}}
+        with YoutubeDL({**defaults, **options}) as ydl:
             return ydl.extract_info(url, download=False)
 
     def schedule_refresh(self, source="uploads", *, executor=None):
@@ -170,10 +177,7 @@ class Catalog:
                         vid = e.get("id", "")
                         if not VIDEO.fullmatch(vid):
                             continue
-                        published = e.get("upload_date")
-                        if not published and e.get("timestamp"):
-                            published = time.strftime("%Y%m%d", time.gmtime(e["timestamp"]))
-                        self.upsert_episode(db, dict(e, upload_date=published), source == "shorts")
+                        self.upsert_episode(db, e, source == "shorts")
                         db.execute("INSERT OR IGNORE INTO membership VALUES(?,?,?)", (source, vid, pos))
                 db.execute("INSERT INTO sources VALUES(?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated", (source, time.time()))
             with self.lock:
@@ -189,20 +193,53 @@ class Catalog:
     def upsert_episode(db, entry, is_short=False):
         is_short = is_short or entry.get("is_short") is True or any(
             "/shorts/" in (entry.get(key) or "") for key in ("url", "webpage_url"))
-        db.execute("""INSERT INTO episodes(id,title,duration,published,is_short,view_count) VALUES(?,?,?,?,?,?)
+        stamp = entry.get("timestamp")
+        estimate = None
+        if stamp and not entry.get("upload_date") and entry.get("live_status") not in ("is_live", "is_upcoming"):
+            estimate = time.strftime("%Y%m%d", time.gmtime(stamp))
+        db.execute("""INSERT INTO episodes(id,title,duration,published,is_short,view_count,published_estimate) VALUES(?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET title=excluded.title,
             duration=coalesce(excluded.duration,episodes.duration),
             published=coalesce(excluded.published,episodes.published),
             is_short=max(episodes.is_short,excluded.is_short),
-            view_count=coalesce(excluded.view_count,episodes.view_count)""",
+            view_count=coalesce(excluded.view_count,episodes.view_count),
+            published_estimate=coalesce(episodes.published_estimate,excluded.published_estimate)""",
             (entry["id"], entry.get("title") or entry["id"], entry.get("duration"),
-             entry.get("upload_date"), bool(is_short), entry.get("view_count")))
+             entry.get("upload_date"), bool(is_short), entry.get("view_count"), estimate))
+
+    def lookup_date(self, vid):
+        from yt_dlp.utils import DownloadError
+
+        if self.source_type != "youtube" or not isinstance(vid, str) or not VIDEO.fullmatch(vid):
+            raise ValueError("Choose a YouTube episode to check its upload date.")
+        with self.db() as db:
+            row = db.execute("SELECT published FROM episodes WHERE id=?", (vid,)).fetchone()
+        if row is None:
+            raise ValueError("Unknown episode.")
+        date = parse_upload_date(row["published"])
+        if date is None:
+            if not self.date_lookup_slot.acquire(blocking=False):
+                raise ValueError("Another date lookup is in progress. Try again shortly.")
+            try:
+                info = self.extract(self.episode_url(vid), extract_flat=False, noplaylist=True,
+                                    ignore_no_formats_error=True, socket_timeout=12, retries=0, extractor_retries=0)
+                date = parse_upload_date((info or {}).get("upload_date"))
+                if date is None:
+                    raise ValueError("YouTube did not provide an exact upload date.")
+                with self.db() as db:
+                    db.execute("UPDATE episodes SET published=? WHERE id=?", (date.strftime("%Y%m%d"), vid))
+            except DownloadError as error:
+                raise ValueError("YouTube could not provide the upload date. Try again later.") from error
+            finally:
+                self.date_lookup_slot.release()
+        published = date.strftime("%Y%m%d")
+        return {"published": published, "published_display": format_upload_date(published)}
 
     def scan_audio(self, force=False):
         with self.lock:
             if not force and time.monotonic() - self.last_scan < 15:
                 return
-            by_id, by_title, records = {}, {}, []
+            by_id, by_title, audio_dates, records = {}, {}, {}, []
             for p in sorted(self.audio.iterdir()):
                 if p.suffix.lower() not in (".m4a", ".mp3", ".m4b", ".ogg", ".opus", ".wav") or not p.is_file() or not p.stat().st_size:
                     continue
@@ -223,9 +260,10 @@ class Catalog:
                         from mutagen import File
                         media = File(p, easy=True)
                         if media:
+                            date = parse_upload_date(media.get("date", [None])[0])
                             metadata = {"title": media.get("title", [p.stem])[0],
                                         "duration": int(media.info.length),
-                                        "published": re.sub(r"\D", "", media.get("date", [""])[0])[:8] or None}
+                                        "published": date.strftime("%Y%m%d") if date else None}
                             comments = " ".join(media.get("comment", []) + media.get("purl", []))
                             source = re.search(r"(?:youtu\.be/|[?&]v=)([A-Za-z0-9_-]{11})", comments)
                             if source:
@@ -238,6 +276,8 @@ class Catalog:
                 if vid:
                     by_id[vid] = url
                 by_title[normalized(metadata.get("title", p.stem))] = url
+                if metadata.get("published"):
+                    audio_dates[url] = metadata["published"]
                 records.append((vid or hashlib.sha256(url.encode()).hexdigest()[:11],
                                 metadata.get("title", p.stem), metadata.get("duration"), metadata.get("published")))
             # Existing filenames were sanitized by yt-dlp; RSS retains their real titles.
@@ -254,7 +294,7 @@ class Catalog:
                             by_title[normalized(item.findtext("title", ""))] = self.base_url + "/" + quote(filename, safe="")
                 except ET.ParseError:
                     logging.warning("Feed is being rewritten; using filenames until next scan")
-            self.audio_by_id, self.audio_by_title = by_id, by_title
+            self.audio_by_id, self.audio_by_title, self.audio_dates = by_id, by_title, audio_dates
             with self.db() as db:
                 db.executemany("INSERT OR IGNORE INTO episodes(id,title,duration,published) VALUES(?,?,?,?)", records)
             self.last_scan = time.monotonic()
@@ -273,8 +313,14 @@ class Catalog:
                     job["error"] = safe_log(job["error"])
             sources = {r["id"]: r["updated"] for r in db.execute("SELECT * FROM sources")}
         for e in episodes:
-            e["published_display"] = format_upload_date(e["published"]) if e["published"] else ""
             e["audio_url"] = self.audio_by_id.get(e["id"]) or self.audio_by_title.get(normalized(e["title"]))
+            e["published_display"] = format_upload_date(e["published"])
+            if not e["published_display"] and e["audio_url"] in self.audio_dates:
+                e["published"] = self.audio_dates[e["audio_url"]]
+                e["published_display"] = format_upload_date(e["published"])
+            estimate = e.pop("published_estimate")
+            if not e["published_display"] and estimate:
+                e["published_estimate_display"] = format_estimated_year(estimate)
             e["archived"] = bool(e["archived"])
             e["job"] = jobs.get(e["id"])
             e["source_url"] = self.episode_url(e["id"])
@@ -291,7 +337,9 @@ class Catalog:
                           "cached": sum(p["id"] in sources for p in playlists),
                           "loading": sum(refreshes.get(p["id"], {}).get("status") == "loading" for p in playlists),
                           "failed": sum(refreshes.get(p["id"], {}).get("status") == "error" for p in playlists)}
-        return {"title": self.title, "artwork_url": self.artwork_url, "source_type": self.source_type, "episodes": episodes, "playlists": playlists, "memberships": memberships,
+        return {"title": self.title, "artwork_url": self.artwork_url, "source_type": self.source_type,
+                "episode_date_lookup": self.source_type == "youtube",
+                "episodes": episodes, "playlists": playlists, "memberships": memberships,
                 "refreshes": refreshes, "sources": sources, "playlist_cache": playlist_cache,
                 "feed_url": self.base_url + "/feed.rss"}
 
@@ -421,6 +469,10 @@ class Catalog:
             if not path.is_file() or not path.stat().st_size:
                 raise ValueError("Download did not produce an audio file")
             self.add_to_feed(info, path)
+            upload_date = parse_upload_date(info.get("upload_date"))
+            if upload_date:
+                with self.db() as db:
+                    db.execute("UPDATE episodes SET published=? WHERE id=?", (upload_date.strftime("%Y%m%d"), vid))
             # Share the CLI's download archive so future automatic runs skip it.
             archive = self.audio.parent / ".downloaded.txt"
             with archive.open("a") as f:
@@ -556,6 +608,9 @@ class Handler(BaseHTTPRequestHandler):
                 catalog.archive(data.get("ids"), data.get("archived"))
             elif self.path == "/download":
                 catalog.enqueue(data.get("id"))
+            elif self.path == "/episode-date":
+                self.reply(catalog.lookup_date(data.get("id")))
+                return
             elif self.path == "/refresh":
                 catalog.schedule_refresh(data.get("source", "uploads"))
             elif self.path == "/playlist":
