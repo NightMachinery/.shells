@@ -14,9 +14,10 @@ Failed jobs have a retry button and appear first in download history. Finished
 jobs link to their audio. Logs retain up to 100 entries per job and 5,000 per
 catalog. Jobs that predate logging can still show their last error.
 
-If YouTube asks for sign-in, open **YouTube cookies** and import a YouTube-only
-Netscape `cookies.txt` export, then retry the download. See
-[yt-dlp's export instructions](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
+If a download asks for an account, open **YouTube sign-in** in the app. Open
+**Sign in to YouTube** in a private browser window, follow
+[yt-dlp's export instructions](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies),
+then import the YouTube-only Netscape `cookies.txt` file and retry the download.
 The app first tries public downloads without cookies and retries once with them
 on a sign-in error. Imports keep only `youtube.com` cookies and save them under
 `secrets/` in the server's runtime state with owner-only file permissions.

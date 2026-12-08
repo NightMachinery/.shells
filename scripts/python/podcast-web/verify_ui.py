@@ -47,6 +47,14 @@ def main():
                 def api(route):
                     if route.request.method=='GET':route.fulfill(json=data);return
                     request=route.request.post_data_json
+                    if route.request.url.endswith('/youtube-cookies'):
+                        if request.get('remove'):
+                            data['youtube_cookies']={'configured':False}
+                        else:
+                            assert request['text']=='# Netscape HTTP Cookie File\n'
+                            data['youtube_cookies']={'configured':True}
+                        route.fulfill(json=data['youtube_cookies'])
+                        return
                     episode=next(e for e in data['episodes'] if e['id']==request['id'])
                     episode['job']={'status':'downloading','error':None,'updated':time.time()}
                     route.fulfill(status=202,json={'ok':True})
@@ -57,6 +65,19 @@ def main():
                 assert 'September9/2024' in page.locator('.meta time').first.inner_text()
                 assert 'Shahrivar6/31' in page.locator('.meta time').first.inner_text()
                 assert not any('.mp3' in t or '_' in t for t in page.locator('.episode h3').all_text_contents())
+                page.get_by_text('YouTube sign-in', exact=True).click()
+                sign_in=page.get_by_role('link', name='Sign in to YouTube')
+                assert sign_in.is_visible()
+                assert sign_in.get_attribute('href')=='https://www.youtube.com/signin'
+                assert sign_in.get_attribute('target')=='_blank'
+                page.get_by_label('YouTube cookies.txt export').set_input_files({
+                    'name':'cookies.txt', 'mimeType':'text/plain', 'buffer':b'# Netscape HTTP Cookie File\n',
+                })
+                page.get_by_role('button', name='Import cookies').click()
+                page.wait_for_function("document.getElementById('youtube-cookies-status').textContent.includes('cookies saved')")
+                page.get_by_role('button', name='Remove cookies').click()
+                page.wait_for_function("document.getElementById('youtube-cookies-status').textContent.includes('cookies removed')")
+                page.get_by_text('YouTube sign-in', exact=True).click()
                 if args.screenshots:page.screenshot(path=str(args.screenshots/f'{name}-controls.png'))
                 page.locator('#next-top').click()
                 assert page.locator('#page').inner_text()==page.locator('#page-top').inner_text()=='Page 2 of 3'
