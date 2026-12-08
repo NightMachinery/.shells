@@ -19,6 +19,8 @@ def main():
                     ('m','Ten minutes',600,False,False,False), ('x','Twenty minutes',1200,False,False,False),
                     ('u','Unknown length',None,False,False,False), ('a','Archived',900,False,True,False),
                     ('d','Downloaded',900,False,False,True)]]
+    for episode, views in zip(episodes, (200, 0, 100, 100, None, 300, 400), strict=True):
+        episode['view_count'] = views
     data=dict(title='Filter check',episodes=episodes,memberships={'uploads':[e['id'] for e in episodes]},playlists=[],refreshes={},sources={},feed_url='https://example.com/feed.rss')
     try:
         with sync_playwright() as p:
@@ -31,6 +33,19 @@ def main():
             assert page.locator('#hide-shorts').is_checked()
             assert page.locator('#count').inner_text()=='(4 of 7)'
             assert 'Short regular video' in page.locator('#episodes').inner_text()
+            page.locator('#sort').select_option('popular')
+            popular = ['Ten minutes', 'Twenty minutes', 'Short regular video', 'Unknown length']
+            assert page.locator('.episode h3').all_text_contents() == popular
+            assert page.locator('.episode-views').all_text_contents() == ['100 views', '100 views', '0 views']
+            page.locator('#search').fill('Unknown length')
+            assert page.locator('#popularity-status').is_visible()
+            page.locator('#search').clear()
+            page.reload();page.wait_for_selector('.episode')
+            assert page.locator('.episode h3').all_text_contents() == popular
+            assert page.locator('#sort').input_value() == 'popular'
+            page.locator('#sort').select_option('old')
+            assert page.locator('.episode h3').all_text_contents() == ['Unknown length', 'Twenty minutes', 'Ten minutes', 'Short regular video']
+            page.locator('#sort').select_option('new')
             page.locator('#min-length').fill('10');page.locator('#max-length').fill('20')
             assert page.locator('#count').inner_text()=='(2 of 7)'
             page.reload();page.wait_for_selector('.episode')

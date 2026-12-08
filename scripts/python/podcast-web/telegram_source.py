@@ -76,6 +76,8 @@ class PreviewParser(HTMLParser):
 
 
 def parse_preview(html, handle):
+    from yt_dlp.utils import parse_count
+
     parser = PreviewParser()
     parser.feed(html)
     root = parser.root
@@ -91,10 +93,12 @@ def parse_preview(html, handle):
         caption = next((n.text() for n in node.find(lambda n: n.has("tgme_widget_message_text"))), "")
         heading = next((n.text() for n in node.find(lambda n: n.has("tgme_widget_message_document_title"))), "")
         date = next((n.attrs.get("datetime") for n in node.find(lambda n: n.tag == "time")), None)
+        views = next((n.text() for n in node.find(lambda n: n.has("tgme_widget_message_views"))), None)
         stamp = datetime.fromisoformat(date) if date else None
         entries.append({"id": "tg_" + post, "title": heading or caption.split("\n")[0][:160] or "Audio " + post,
                         "description": caption, "duration": None,
-                        "upload_date": stamp.strftime("%Y%m%d") if stamp else None})
+                        "upload_date": stamp.strftime("%Y%m%d") if stamp else None,
+                        "view_count": parse_count(views)})
     return title, entries, min(posts) if posts else None
 
 
@@ -152,7 +156,7 @@ def message_entry(message):
     title = next((getattr(a, "title", None) for a in message.document.attributes if getattr(a, "title", None)), None)
     return {"id": "tg_" + str(message.id), "title": title or message.file.name or (message.message or "").split("\n")[0][:160] or "Audio " + str(message.id),
             "description": message.message or "", "duration": message.file.duration,
-            "upload_date": message.date.strftime("%Y%m%d")}
+            "upload_date": message.date.strftime("%Y%m%d"), "view_count": message.views}
 
 
 class TelegramCatalog(Catalog):

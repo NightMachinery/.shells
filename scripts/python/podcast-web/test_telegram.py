@@ -19,6 +19,7 @@ HTML = '''<div class="tgme_channel_info_header_title">Sample audio</div>
 <div class="tgme_widget_message_document_icon audio"></div>
 <div class="tgme_widget_message_document_title">A &amp; B</div>
 <div class="tgme_widget_message_text">First line<br>Second line</div>
+<span class="tgme_widget_message_views">1.2K</span>
 <time datetime="2026-03-04T09:00:00+00:00"></time></div>
 <div class="tgme_widget_message" data-post="sample_audio/41">Text only</div>'''
 
@@ -41,6 +42,7 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual(entries[0]['title'], 'A & B')
         self.assertEqual(entries[0]['description'], 'First line\nSecond line')
         self.assertEqual(entries[0]['upload_date'], '20260304')
+        self.assertEqual(entries[0]['view_count'], 1200)
         for value in ('https://t.me/+invite', 'https://t.me/sample_audio/42', 'https://evil.example/sample_audio', 'https://t.me/sample_audio?before=42'):
             with self.assertRaises(ValueError):channel_handle(value)
         self.assertEqual(channel_handle('https://t.me/s/Sample_audio'), 'sample_audio')
@@ -61,7 +63,7 @@ class TelegramTests(unittest.TestCase):
         file = SimpleNamespace(name='Original_episode.MP3\u200f ', duration=125, ext='.mp3')
         message = SimpleNamespace(id=42, file=file, audio=True, voice=False,
                                   document=SimpleNamespace(attributes=[]), message='Original description',
-                                  date=datetime(2026, 3, 4, tzinfo=timezone.utc))
+                                  date=datetime(2026, 3, 4, tzinfo=timezone.utc), views=1250)
         class Client:
             async def connect(self):pass
             async def disconnect(self):pass
@@ -77,6 +79,7 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual(row['job']['status'], 'done')
         self.assertTrue(row['audio_url'].endswith('.mp3'))
         self.assertEqual(row['duration'], 125)
+        self.assertEqual(row['view_count'], 1250)
         item=ET.parse(self.catalog.audio/'feed.rss').find('./channel/item')
         self.assertEqual(item.findtext('title'), 'Original episode')
         self.assertEqual(row['display_title'], 'Original episode')

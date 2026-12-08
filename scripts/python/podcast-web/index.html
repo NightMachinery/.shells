@@ -59,11 +59,12 @@
     <label class="search-label" for="search">Search episodes</label><input id="search" type="search" placeholder="Search titles in Persian or English…" autocomplete="off">
     <div class="browse-fields">
       <label>Playlist<select id="playlist"><option value="uploads">All episodes</option><option value="downloaded">Downloaded library</option></select></label>
-      <label>Order<select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="playlist">Playlist order</option><option value="title">Title</option></select></label>
+      <label>Order<select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="popular">Most popular</option><option value="playlist">Playlist order</option><option value="title">Title</option></select></label>
       <label>Min length · minutes<input id="min-length" type="number" min="0" step="any" inputmode="decimal" placeholder="Any"></label>
       <label>Max length · minutes<input id="max-length" type="number" min="0" step="any" inputmode="decimal" placeholder="Any"></label>
     </div>
     <p id="length-error" role="status"></p>
+    <p id="popularity-status" class="library-help" role="status" hidden>View counts are unavailable for these episodes.</p>
     <div class="filters"><label><input id="hide-downloaded" type="checkbox" checked> <span id="hide-downloaded-label">Hide downloaded</span></label><label><input id="hide-archived" type="checkbox" checked> <span id="hide-archived-label">Hide archived</span></label><label><input id="hide-shorts" type="checkbox" checked> <span id="hide-shorts-label">Hide YouTube Shorts</span></label></div>
   </section>
   <div id="notice" role="status" aria-live="polite"></div>
@@ -81,7 +82,7 @@
   <details class="playlists"><summary><h2>Playlists <span id="playlist-count"></span></h2></summary><p id="playlist-cache-status" class="playlist-help" role="status"></p><p class="playlist-help">Browse the channel’s public playlists, or add one using its YouTube link.</p><form id="add-playlist"><label for="playlist-url">YouTube playlist URL</label><div class="playlist-input"><input id="playlist-url" type="url" placeholder="https://www.youtube.com/playlist?list=…" required><button type="submit">Add playlist</button></div></form><div id="playlists"></div></details>
   <footer>Archive hides an episode from this list. Restore it any time by turning off “Hide archived”. Audio files and your podcast feed are kept.</footer>
 </main>
-<script src="app.js?v=ea6a9260e5d5"></script>
+<script src="app.js?v=36c9768984fd"></script>
 <script src="pwa.js?v=1c0c61dcb4b1"></script>
 </body>
 </html>

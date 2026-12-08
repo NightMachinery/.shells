@@ -63,15 +63,20 @@ $('filter-description').textContent = `Showing ${episodes.length.toLocaleString(
 $('show-all').textContent = `Show all ${sourceEpisodes.length.toLocaleString()}`;
 
   const sort=$('sort').value;
+  const sortByViews=sort==='popular';
+  $('popularity-status').hidden=!sortByViews||!episodes.length||episodes.some(e=>Number.isFinite(e.view_count));
   if(sort==='title')episodes.sort((a,b)=>displayTitle(a).localeCompare(displayTitle(b),'fa'));
   else if(sort==='playlist')episodes.sort((a,b)=>(positions.get(a.id)||0)-(positions.get(b.id)||0));
   else {
     const uploads=new Map((d.memberships.uploads||[]).map((id,i)=>[id,i]));
-    episodes.sort((a,b)=>{
+    const newestFirst=(a,b)=>{
       const ai=uploads.get(a.id),bi=uploads.get(b.id);
-      if(ai!==undefined&&bi!==undefined)return sort==='old'?bi-ai:ai-bi;
-      const delta=String(b.published||'').localeCompare(String(a.published||''));
-      return sort==='old'?-delta:delta;
+      if(ai!==undefined&&bi!==undefined)return ai-bi;
+      return String(b.published||'').localeCompare(String(a.published||''));
+    };
+    episodes.sort((a,b)=>{
+      if(sortByViews) return (b.view_count ?? -1) - (a.view_count ?? -1) || newestFirst(a,b);
+      return sort==='old'?newestFirst(b,a):newestFirst(a,b);
     });
   }
   const pages=Math.max(1,Math.ceil(episodes.length/state.size));
@@ -101,6 +106,7 @@ $('show-all').textContent = `Show all ${sourceEpisodes.length.toLocaleString()}`
       date.dir='ltr';date.title='Original upload date';meta.append(date);
     }
     if(e.duration)meta.append(node('span',duration(e.duration),'episode-length'));
+    if(sortByViews && Number.isFinite(e.view_count))meta.append(node('span',`${e.view_count.toLocaleString()} ${e.view_count===1?'view':'views'}`,'episode-views'));
     if(e.is_short)meta.append(node('span','YouTube Short','badge'));
     if(e.archived)meta.append(node('span','Archived','badge archived'));
     const downloadState=node('span',undefined,'download-state');

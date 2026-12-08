@@ -75,6 +75,10 @@ playlist section reports cache progress and failures. Successful caches remain
 available when YouTube fails. Search supports Persian and English titles.
 Filters persist per browser, while archives persist across devices. A downloaded
 library view also lists files whose videos are no longer in the channel catalog.
+Choose **Order → Most popular** to sort by YouTube video or Telegram post views.
+Episodes with equal counts use newest-first order. Episodes with unknown counts
+follow the ranked episodes. View counts come from catalog refreshes and may be
+rounded by the source. Existing catalogs pick up counts on their next refresh.
 Each list shows its visible and total episode counts. Filter checkboxes include
 downloaded/archived counts for the selected playlist, and a summary explains hidden
 episodes. YouTube Shorts are hidden by default using Shorts URLs and a cached channel Shorts tab, never duration guesses. Minimum and maximum lengths use minutes (inclusive, decimals allowed); unknown lengths are excluded while a limit is set. These filters are saved in the browser. “Show all” clears search, length limits and all hide filters. The Shorts index refreshes on startup when missing, every six hours, or with Refresh catalog.

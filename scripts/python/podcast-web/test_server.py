@@ -69,15 +69,21 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(rows[0]["id"], ID)
 
     def test_complete_catalog_playlist_and_failed_refresh_preserves_cache(self):
-        entries = [{"id": f"{i:011d}", "title": f"Episode {i}"} for i in range(123)]
+        entries = [{"id": f"{i:011d}", "title": f"Episode {i}", "view_count": i} for i in range(123)]
         self.catalog.extract = lambda url: {"entries": entries}
         self.catalog.refresh("uploads")
-        self.assertEqual(len(self.catalog.snapshot()["memberships"]["uploads"]), 123)
+        snapshot = self.catalog.snapshot()
+        self.assertEqual(len(snapshot["memberships"]["uploads"]), 123)
+        self.assertEqual(snapshot["episodes"][0]["view_count"], 0)
         self.catalog.extract = lambda url: {"entries": [{"id": "PLabcdefghijk", "title": "A playlist"}]}
         self.catalog.refresh("playlists")
-        self.catalog.extract = lambda url: {"entries": entries[100:]}
+        self.catalog.extract = lambda url: {"entries": [
+            {"id": e["id"], "title": e["title"]} for e in entries[100:]
+        ]}
         self.catalog.refresh("PLabcdefghijk")
-        self.assertEqual(len(self.catalog.snapshot()["memberships"]["PLabcdefghijk"]), 23)
+        snapshot = self.catalog.snapshot()
+        self.assertEqual(len(snapshot["memberships"]["PLabcdefghijk"]), 23)
+        self.assertEqual(next(e["view_count"] for e in snapshot["episodes"] if e["id"] == entries[-1]["id"]), 122)
         self.catalog.extract = lambda url: (_ for _ in ()).throw(ValueError("offline"))
         with self.assertLogs(level="ERROR"):
             self.catalog.refresh("uploads")
@@ -109,19 +115,24 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self.catalog.refreshes["shorts"]["status"], "ready")
         self.assertTrue(self.catalog.snapshot()["episodes"][0]["is_short"])
 
-    def test_existing_catalog_gains_shorts_column_without_losing_archives(self):
+    def test_existing_catalog_gains_metadata_columns_without_losing_archives(self):
         state = self.root / "legacy"
         state.mkdir()
         with sqlite3.connect(state / "catalog.sqlite") as db:
             db.execute("CREATE TABLE episodes(id TEXT PRIMARY KEY,title TEXT NOT NULL,duration REAL,published TEXT,archived INTEGER DEFAULT 0)")
             db.execute("INSERT INTO episodes VALUES(?,?,?,NULL,1)", (ID, "Keep this", 180))
+            db.execute("CREATE TABLE sources(id TEXT PRIMARY KEY, updated REAL)")
+            db.execute("INSERT INTO sources VALUES('uploads', 100), ('playlists', 100)")
         db.close()
         migrated = web.Catalog(state, self.root / "legacy-audio", "https://example.com/legacy", CHANNEL, "Legacy")
         try:
-            row = migrated.snapshot()["episodes"][0]
+            snapshot = migrated.snapshot()
+            row = snapshot["episodes"][0]
             self.assertTrue(row["archived"])
             self.assertEqual(row["duration"], 180)
             self.assertFalse(row["is_short"])
+            self.assertIsNone(row["view_count"])
+            self.assertEqual(snapshot["sources"], {"playlists": 100})
         finally:
             migrated.pool.shutdown()
 

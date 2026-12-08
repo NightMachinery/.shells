@@ -90,8 +90,14 @@ class Catalog:
             CREATE INDEX IF NOT EXISTS download_logs_episode ON download_logs(id,seq);
             UPDATE jobs SET status='error', error='Interrupted by restart; retry the download.' WHERE status IN ('queued','downloading');
             """)
-            if "is_short" not in {row[1] for row in db.execute("PRAGMA table_info(episodes)")}:
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(episodes)")}
+            if "is_short" not in columns:
                 db.execute("ALTER TABLE episodes ADD COLUMN is_short INTEGER NOT NULL DEFAULT 0")
+            if "view_count" not in columns:
+                # Backfill counts on the next catalog refresh while keeping all cached episodes.
+                db.execute("ALTER TABLE episodes ADD COLUMN view_count INTEGER")
+                db.execute("DELETE FROM sources WHERE id='uploads'")
 
     def db(self):
         db = sqlite3.connect(self.state / "catalog.sqlite", timeout=30)
@@ -183,12 +189,14 @@ class Catalog:
     def upsert_episode(db, entry, is_short=False):
         is_short = is_short or entry.get("is_short") is True or any(
             "/shorts/" in (entry.get(key) or "") for key in ("url", "webpage_url"))
-        db.execute("""INSERT INTO episodes(id,title,duration,published,is_short) VALUES(?,?,?,?,?)
+        db.execute("""INSERT INTO episodes(id,title,duration,published,is_short,view_count) VALUES(?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET title=excluded.title,
             duration=coalesce(excluded.duration,episodes.duration),
             published=coalesce(excluded.published,episodes.published),
-            is_short=max(episodes.is_short,excluded.is_short)""",
-            (entry["id"], entry.get("title") or entry["id"], entry.get("duration"), entry.get("upload_date"), bool(is_short)))
+            is_short=max(episodes.is_short,excluded.is_short),
+            view_count=coalesce(excluded.view_count,episodes.view_count)""",
+            (entry["id"], entry.get("title") or entry["id"], entry.get("duration"),
+             entry.get("upload_date"), bool(is_short), entry.get("view_count")))
 
     def scan_audio(self, force=False):
         with self.lock:
