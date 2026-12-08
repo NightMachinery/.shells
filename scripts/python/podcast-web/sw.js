@@ -1,4 +1,4 @@
-// Build revision: 4bf63b4a04ec
+// Build revision: 7d4837cdee46
 'use strict';
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));

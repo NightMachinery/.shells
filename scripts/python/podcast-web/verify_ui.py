@@ -25,7 +25,8 @@ def main():
     server=ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(ROOT)))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     source='tg_sample_audio'
-    titles=['چطور با جدایی کنار بیاییم.mp3','شناخت احساسات و رابطه سالم.mp3','گفتگو_در_زمان_اختلاف.mp3','A conversation about family']
+    titles=['چطور با جدایی کنار بیاییم.mp3','شناخت احساسات و رابطه سالم.mp3',
+            'گفتگو_در_زمان_اختلاف.mp3','گفت‌وگو درباره خانواده · A conversation about family']
     episodes=[dict(id='tg_'+str(i+1),title=titles[i%4],display_title=episode_title(titles[i%4], 'telegram'),duration=1500+i*15,
                    published='20240921',published_display=format_upload_date('20240921'),
                    source_label='Telegram',source_url=f'https://t.me/sample_audio/{i+1}',
@@ -62,10 +63,10 @@ def main():
                 page.goto(f'http://127.0.0.1:{server.server_port}/');page.wait_for_selector('.episode')
                 page.wait_for_function("document.getElementById('podcast-cover').naturalWidth === 512")
                 assert page.locator('#count').inner_text()=='(89 of 90)'
-                assert page.locator('.episode-date time').first.inner_text() == (
-                    '1403/Shahrivar6/31 Saturday 21/September9/2024'
-                )
-                assert page.locator('.episode-date time').first.get_attribute('datetime') == '2024-09-21'
+                date=page.locator('.episode-date time').first
+                assert date.locator('.calendar-month').all_text_contents() == ['Shahrivar 1403', 'September 2024']
+                assert date.locator('.calendar-day').all_text_contents() == ['31', '21']
+                assert date.get_attribute('datetime') == '2024-09-21'
                 assert not any('.mp3' in t or '_' in t for t in page.locator('.episode h3').all_text_contents())
                 page.get_by_text('YouTube sign-in', exact=True).click()
                 sign_in=page.get_by_role('link', name='Sign in to YouTube')
@@ -139,9 +140,13 @@ def main():
             assert row.get_by_text('Around 1400 Jalali / 2021 Gregorian').is_visible()
             row.get_by_role('button',name='Check exact date').click()
             row.locator('time').wait_for()
-            assert row.get_by_text('1400/Mehr7/3 Saturday 25/September9/2021').is_visible()
+            assert row.locator('time').get_attribute('title').endswith('1400/Mehr7/3 Saturday 25/September9/2021')
+            assert row.locator('.calendar-month').all_text_contents() == ['Mehr 1400', 'September 2021']
             assert row.locator('time').get_attribute('datetime')=='2021-09-25'
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            if args.screenshots:
+                page.locator('#episode-list').scroll_into_view_if_needed()
+                page.screenshot(path=str(args.screenshots/'phone-upload-date.png'))
             browser.close()
     finally:server.shutdown();server.server_close()
     print(json.dumps(results))

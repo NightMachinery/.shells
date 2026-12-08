@@ -30,17 +30,32 @@ function displayTitle(e) {
   return e.display_title || e.title;
 }
 const dateLookups = new Map();
+function calendarTile(day, month, year, caption, kind) {
+  const tile = node('span', undefined, 'calendar-tile ' + kind);
+  const detail = node('span', undefined, 'calendar-detail');
+  detail.append(node('span', `${month} ${year}`, 'calendar-month'), node('span', caption, 'calendar-caption'));
+  tile.append(node('span', day, 'calendar-day'), detail);
+  return tile;
+}
 function renderEpisodeDate(episode, catalog) {
   const line = node('div', undefined, 'episode-date');
   if (episode.published_display) {
-    const date = node('time');
-    const [jalali, ...gregorian] = episode.published_display.split(' ');
-    date.append(node('span', jalali), ' ', node('span', gregorian.join(' ')));
+    const date = node('time', undefined, 'dual-date');
+    const parts = /^(\d+)\/([A-Za-z]+)\d+\/(\d+) ([A-Za-z]+) (\d+)\/([A-Za-z]+)\d+\/(\d+)$/.exec(episode.published_display);
+    if (parts) {
+      const [, jalaliYear, jalaliMonth, jalaliDay, weekday, gregorianDay, gregorianMonth, gregorianYear] = parts;
+      date.append(calendarTile(jalaliDay, jalaliMonth, jalaliYear, 'Jalali', 'jalali-date'),
+        calendarTile(gregorianDay, gregorianMonth, gregorianYear, `${weekday} · Gregorian`, 'gregorian-date'));
+    } else {
+      date.textContent = episode.published_display;
+    }
     const raw = episode.published.replace(/-/g, '');
     date.dateTime = `${raw.slice(0,4)}-${raw.slice(4,6)}-${raw.slice(6,8)}`;
-    date.title = episode.source_label === 'Telegram' ? 'Original post date' : 'Original upload date';
+    const label = episode.source_label === 'Telegram' ? 'Original post date' : 'Original upload date';
+    date.title = `${label}: ${episode.published_display}`;
     line.append(date);
   } else if (catalog.episode_date_lookup && !episode.local) {
+    line.classList.add('date-estimate');
     const key = `${catalog.current_podcast}:${episode.id}`;
     const lookup = dateLookups.get(key);
     if (episode.published_estimate_display) line.append(node('span', episode.published_estimate_display));
