@@ -12,7 +12,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="theme.js?v=6924a29d93bf"></script>
-<link rel="stylesheet" href="style.css?v=bf5422fa6f46">
+<link rel="stylesheet" href="style.css?v=143f79bad79b">
 <body>
 <main>
   <header>
@@ -53,7 +53,18 @@
     </details>
     <p id="library-status" role="status"></p><p id="settings-sync-status" class="library-help" role="status" hidden></p>
   </section>
-  <details id="download-queue" class="download-queue"><summary><h2>Download queue <span id="queue-count"></span></h2></summary><p id="queue-status" role="status"></p><ol id="queue-active"></ol><details id="queue-history"><summary>Recent downloads <span id="queue-history-count"></span></summary><div id="queue-recent"></div></details></details>
+  <details id="download-queue" class="download-queue">
+    <summary><h2>Download queue <span id="queue-count"></span></h2></summary>
+    <p id="queue-status" role="status"></p>
+    <div id="queue-retry-controls" class="queue-actions" hidden>
+      <button id="retry-failed-downloads" type="button" class="primary">Retry all failed</button>
+      <button id="queue-import-cookies" type="button" hidden>Import YouTube cookies</button>
+    </div>
+    <p id="queue-retry-result" role="status"></p>
+    <ol id="queue-active"></ol>
+    <details id="queue-failures" hidden><summary>Failed downloads <span id="queue-failure-count"></span></summary><div id="queue-failed"></div></details>
+    <details id="queue-history" hidden><summary>Recent downloads <span id="queue-history-count"></span></summary><div id="queue-recent"></div></details>
+  </details>
   <dialog id="download-log" aria-labelledby="download-log-title">
     <h2 id="download-log-title">Download log</h2>
     <p id="download-log-episode" dir="auto"></p>
@@ -87,7 +98,7 @@
   <details class="playlists"><summary><h2>Playlists <span id="playlist-count"></span></h2></summary><p id="playlist-cache-status" class="playlist-help" role="status"></p><p class="playlist-help">Browse the channel’s public playlists, or add one using its YouTube link.</p><form id="add-playlist"><label for="playlist-url">YouTube playlist URL</label><div class="playlist-input"><input id="playlist-url" type="url" placeholder="https://www.youtube.com/playlist?list=…" required><button type="submit">Add playlist</button></div></form><div id="playlists"></div></details>
   <footer>Archive hides an episode from this list. Restore it any time by turning off “Hide archived”. Audio files and your podcast feed are kept.</footer>
 </main>
-<script src="app.js?v=b8a7c2ab5f1b"></script>
+<script src="app.js?v=ef183396a0d4"></script>
 <script src="pwa.js?v=1c0c61dcb4b1"></script>
 </body>
 </html>

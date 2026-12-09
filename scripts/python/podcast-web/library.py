@@ -410,6 +410,9 @@ class Library:
                     settings_sync=self.settings.status() if self.settings else {"configured": False})
         return data
 
+    def retry_failed(self):
+        return sum(self.catalog(row["id"]).retry_failed() for row in self.podcasts())
+
     def create_mix(self, identifiers):
         if not isinstance(identifiers, list) or not identifiers or len(identifiers) > 100:
             raise ValueError("Check at least one podcast")

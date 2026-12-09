@@ -374,18 +374,46 @@ class Catalog:
         if not isinstance(vid, str) or not EPISODE.fullmatch(vid):
             raise ValueError("Invalid episode ID")
         with self.db() as db:
-            e = db.execute("SELECT * FROM episodes WHERE id=?", (vid,)).fetchone()
+            e = db.execute("SELECT title FROM episodes WHERE id=?", (vid,)).fetchone()
         if not e:
             raise ValueError("Unknown episode")
         self.scan_audio()
-        if self.audio_by_id.get(vid) or self.audio_by_title.get(normalized(e["title"])):
-            return
         with self.lock:
-            if vid in self.busy:
+            if self.audio_by_id.get(vid) or self.audio_by_title.get(normalized(e["title"])):
                 return
-            self.busy.add(vid)
+            self._queue_download(vid)
+
+    def retry_failed(self):
+        queued = 0
+        with self.lock:
+            self.scan_audio()
+            with self.db() as db:
+                failed = db.execute("""
+                    SELECT jobs.id, episodes.title FROM jobs JOIN episodes USING (id)
+                    WHERE jobs.status='error' ORDER BY jobs.updated, jobs.id
+                """).fetchall()
+            for episode in failed:
+                vid = episode["id"]
+                if vid in self.busy:
+                    continue
+                if self.audio_by_id.get(vid) or self.audio_by_title.get(normalized(episode["title"])):
+                    self.job(vid, "done")
+                elif self._queue_download(vid):
+                    queued += 1
+        return queued
+
+    def _queue_download(self, vid):
+        if vid in self.busy:
+            return False
+        self.busy.add(vid)
+        try:
             self.job(vid, "queued")
             self.pool.submit(self.download, vid)
+        except Exception:
+            self.busy.discard(vid)
+            self.job(vid, "error", "Could not queue the download. Try again.")
+            raise
+        return True
 
     def job(self, vid, status, error=None):
         error = safe_log(error) if error else None
@@ -602,6 +630,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     cookies.import_file(data.get("text"))
                 self.reply(cookies.status())
+                return
+            if self.path == "/retry-failed-downloads":
+                queue = library if library else self.server.catalog
+                self.reply({"queued": queue.retry_failed()}, 202)
                 return
             catalog = library.catalog(data.get("podcast")) if library else self.server.catalog
             if self.path == "/archive":

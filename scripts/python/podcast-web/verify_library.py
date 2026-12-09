@@ -30,7 +30,7 @@ def main():
                 db.execute("INSERT OR REPLACE INTO sources VALUES('uploads',?)",(time.time(),))
             path=catalog.audio/f'Downloaded episode [{OLD}].m4a';path.write_bytes(b'fixture')
             catalog.add_to_feed({'id':OLD,'title':'Downloaded episode','upload_date':'20260304'},path)
-            catalog.enqueue=lambda vid:catalog.job(vid,'queued')
+            catalog.download_locked=lambda vid: None
         populate(first)
         with patch.object(library,'resolve',return_value=(SECOND,'Second podcast','https://www.youtube.com/@second')),patch.object(library,'schedule_catalog'):
             library.add('@second')
@@ -85,19 +85,27 @@ def main():
                 page.get_by_role('button',name='Download',exact=True).click()
                 page.wait_for_function("document.getElementById('queue-count').textContent==='(1 active)'")
                 assert 'Second podcast' in page.locator('#queue-active').inner_text()
+                library.pool.submit(lambda: None).result()
                 # Old failed jobs can still show their last error from before logging.
                 with library.catalog(SECOND).db() as db:
                     db.execute("UPDATE jobs SET status='error',error=? WHERE id=?",
-                               ('HTTP Error 403 for https://example.invalid/signed?secret=fixture', NEW))
+                               ('Sign in to YouTube: HTTP Error 403 for https://example.invalid/signed?secret=fixture', NEW))
+                with first.db() as db:
+                    old_failures = [(f"{i:011d}", f"Failed episode {i}") for i in range(25)]
+                    db.executemany("INSERT INTO episodes(id,title) VALUES(?,?)", old_failures)
+                    db.executemany("INSERT INTO jobs VALUES(?,'error','Fixture failure',0)",
+                                   [(vid,) for vid, _ in old_failures])
                 page.reload();page.wait_for_selector('.episode')
                 page.locator('#download-queue > summary').click()
-                page.locator('#queue-history > summary').click()
-                page.locator('#queue-recent').get_by_role('button',name='View log').click()
+                assert '26 failed' in page.locator('#queue-count').inner_text()
+                page.locator('#queue-failures > summary').click()
+                page.wait_for_function("document.querySelectorAll('#queue-failed > article').length === 26")
+                page.locator('#queue-failed article').filter(has_text='Second podcast').get_by_role('button',name='View log').click()
                 page.wait_for_function("document.getElementById('download-log-output').textContent.includes('HTTP Error 403 for [URL]')")
                 assert 'secret' not in page.locator('#download-log').inner_text()
                 assert page.evaluate("document.getElementById('download-log').getBoundingClientRect().width <= innerWidth")
                 page.get_by_role('button',name='Close',exact=True).click()
-                page.locator('#youtube-sign-in > summary').click()
+                page.get_by_role('button',name='Import YouTube cookies').click()
                 page.locator('#youtube-cookie-file').set_input_files({
                     'name':'cookies.txt','mimeType':'text/plain',
                     'buffer':b'# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tfixture\n',
@@ -105,6 +113,11 @@ def main():
                 page.get_by_role('button',name='Import cookies').click()
                 page.wait_for_function("document.getElementById('youtube-cookies-status').textContent.includes('cookies saved')")
                 assert library.youtube_cookies.status()['configured']
+                assert not page.locator('#queue-import-cookies').is_visible()
+                page.get_by_role('button',name='Retry all failed').click()
+                page.wait_for_function("document.getElementById('queue-retry-result').textContent.includes('Queued 26 downloads')")
+                assert page.locator('#queue-active > li').count() == 26
+                assert not page.locator('#queue-failures').is_visible()
                 page.get_by_role('button',name='Remove cookies').click()
                 page.wait_for_function("document.getElementById('youtube-cookies-status').textContent.includes('cookies removed')")
                 assert not library.youtube_cookies.status()['configured']

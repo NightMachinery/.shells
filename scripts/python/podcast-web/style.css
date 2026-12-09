@@ -108,11 +108,11 @@ summary h2 { display: inline; }
 #feed-sources { margin-bottom: 10px; }
 .download-queue { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .download-queue>summary h2 { font-size: 13px; }
-.download-queue p,#queue-history { font-size: 12px; color: var(--muted); }
+.download-queue p,#queue-history,#queue-failures { font-size: 12px; color: var(--muted); }
 #queue-active { padding-inline-start: 24px; }
 .queue-item { border-top: 1px solid var(--line); padding: 9px 0; overflow-wrap: anywhere; }
 .queue-title { font-size: 13px; line-height: 1.6; margin-bottom: 4px; }
-.queue-actions { display: flex; gap: 10px; align-items: center; margin-top: 6px; font-size: 12px; }
+.queue-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; font-size: 12px; }
 #download-log { width: min(640px, calc(100% - 24px)); max-height: 90dvh; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
 #download-log::backdrop { background: rgb(0 0 0 / 48%); }
 #download-log-episode { margin: 6px 0; overflow-wrap: anywhere; }
@@ -121,8 +121,9 @@ summary h2 { display: inline; }
 .log-actions { justify-content: flex-end; }
 #youtube-cookies-form { display: grid; gap: 6px; justify-items: start; }
 #youtube-cookie-file { min-width: 0; max-width: 100%; }
-#queue-history { padding-top: 8px; }
-#queue-history .queue-title { color: var(--text); }
+#queue-history,#queue-failures { padding-top: 8px; }
+#queue-history .queue-title,#queue-failures .queue-title { color: var(--text); }
+#queue-active:empty,#queue-retry-result:empty { display: none; }
 .controls { margin-block: 12px 8px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .search-label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
 input[type=search] { width: 100%; min-height: 40px; padding: 10px 12px; }

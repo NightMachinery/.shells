@@ -254,17 +254,21 @@ async function refreshDownloadLog() {
 }
 $('refresh-download-log').onclick = refreshDownloadLog;
 
+let retryingFailed = false;
 function renderQueue() {
+  if (!state.data) return;
   const jobs = (state.data.queue || state.data.episodes).filter(e => e.job);
   const active = jobs.filter(e => ['queued', 'downloading'].includes(e.job.status)).sort((a,b) => (a.job.status === 'downloading' ? 0 : 1) - (b.job.status === 'downloading' ? 0 : 1) || a.job.updated - b.job.updated);
-  const recent = jobs.filter(e => !['queued', 'downloading'].includes(e.job.status)).sort((a,b) => Number(b.job.status === 'error') - Number(a.job.status === 'error') || b.job.updated - a.job.updated);
+  const failed = jobs.filter(e => e.job.status === 'error').sort((a,b) => b.job.updated - a.job.updated);
+  const recent = jobs.filter(e => e.job.status === 'done').sort((a,b) => b.job.updated - a.job.updated).slice(0,20);
   const running = active.filter(e => e.job.status === 'downloading').length;
-  const failed = recent.filter(e => e.job.status === 'error').length;
-  $('queue-count').textContent = `(${active.length} active)`;
+  $('queue-count').textContent = `(${active.length} active${failed.length ? ` · ${failed.length} failed` : ''})`;
   $('queue-status').textContent = active.length ? `${running} downloading · ${active.length-running} waiting` : 'No downloads waiting.';
-  if (failed) $('queue-status').textContent += ` · ${failed} failed`;
-  $('queue-active').replaceChildren();
-  $('queue-recent').replaceChildren();
+  $('queue-retry-controls').hidden = !failed.length && !retryingFailed;
+  $('queue-import-cookies').hidden = state.data.youtube_cookies?.configured ||
+    !failed.some(e => e.source_label === 'YouTube' && /sign in|log in|login/i.test(e.job.error || ''));
+  $('queue-failures').hidden = !failed.length;
+  $('queue-failure-count').textContent = `(${failed.length})`;
   const row = (episode, tag, position) => {
     const item = node(tag, undefined, 'queue-item');
     const content = node('div');
@@ -278,11 +282,43 @@ function renderQueue() {
     if (episode.job.status === 'error') controls.append(button('Retry download', () => action('download', {id:episode.id,podcast:episode.podcast_id || state.podcast})));
     item.append(content, controls); return item;
   };
-  active.forEach((episode,i) => $('queue-active').append(row(episode, 'li', i+1)));
-  recent.slice(0,20).forEach(episode => $('queue-recent').append(row(episode, 'article')));
-  $('queue-history-count').textContent = `(${Math.min(20,recent.length)} recent)`;
+  $('queue-active').replaceChildren(...active.map((episode,i) => row(episode, 'li', i+1)));
+  if ($('queue-failures').open) {
+    const fragment = document.createDocumentFragment();
+    for (const episode of failed) fragment.append(row(episode, 'article'));
+    $('queue-failed').replaceChildren(fragment);
+  } else {
+    $('queue-failed').replaceChildren();
+  }
+  $('queue-recent').replaceChildren(...recent.map(episode => row(episode, 'article')));
+  $('queue-history-count').textContent = `(${recent.length})`;
   $('queue-history').hidden = !recent.length;
 }
+$('queue-failures').ontoggle = renderQueue;
+$('queue-import-cookies').onclick = () => {
+  const panel = $('youtube-sign-in');
+  panel.open = true;
+  $('youtube-cookie-file').focus();
+};
+$('retry-failed-downloads').onclick = async event => {
+  const retry = event.currentTarget;
+  const result = $('queue-retry-result');
+  retryingFailed = retry.disabled = true;
+  state.pending++;
+  result.textContent = 'Queueing failed downloads…';
+  try {
+    const {queued} = await request('retry-failed-downloads', {});
+    while (state.loading) await new Promise(resolve => setTimeout(resolve, 30));
+    await load();
+    result.textContent = queued ? `Queued ${queued} ${queued === 1 ? 'download' : 'downloads'} for retry.` : 'No failed downloads need to be queued.';
+  } catch (error) {
+    result.textContent = error.message;
+  } finally {
+    retryingFailed = retry.disabled = false;
+    state.pending--;
+    renderQueue();
+  }
+};
 
 function renderLibrary() {
   const cover = $('podcast-cover');
@@ -355,7 +391,8 @@ async function updateYouTubeCookies(remove) {
     const result = await request('youtube-cookies', remove ? {remove:true} : {text:await file.text()});
     form.reset();
     if (state.data) state.data.youtube_cookies = result;
-    message = result.configured ? 'YouTube cookies saved. Retry the failed download.' : 'YouTube cookies removed.';
+    message = result.configured ? 'YouTube cookies saved. Use Retry all failed in Download queue.' : 'YouTube cookies removed.';
+    renderQueue();
   } catch (error) {
     message = error.message;
   } finally {

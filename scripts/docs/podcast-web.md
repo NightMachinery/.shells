@@ -8,16 +8,19 @@ The header has Light and Dark themes. Light is the default; the browser remember
 your choice and applies it before rendering the page.
 
 Open **Download queue** near the top to see the current download, waiting episodes
-in order, and recent completed/failed jobs. The queue includes episodes hidden
-by list filters. Select **View log** to see timestamped downloader messages.
-Failed jobs have a retry button and appear first in download history. Finished
-jobs link to their audio. Logs retain up to 100 entries per job and 5,000 per
-catalog. Jobs that predate logging can still show their last error.
+in order, all failed jobs, and recent completed jobs. The queue includes every
+podcast, even episodes hidden by list filters. Failures are saved across restarts.
+Select **Retry all failed** to add the saved failures back to the queue, or retry
+an individual episode under **Failed downloads**. Select **View log** to see
+timestamped downloader messages. Finished jobs link to their audio. Logs retain
+up to 100 entries per job and 5,000 per catalog. Jobs that predate logging can
+still show their last error.
 
 If a download asks for an account, open **YouTube sign-in** in the app. Open
 **Sign in to YouTube** in a private browser window, follow
 [yt-dlp's export instructions](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies),
-then import the YouTube-only Netscape `cookies.txt` file and retry the download.
+then import the YouTube-only Netscape `cookies.txt` file and select
+**Retry all failed** in the queue.
 The app first tries public downloads without cookies and retries once with them
 on a sign-in error. Imports keep only `youtube.com` cookies and save them under
 `secrets/` in the server's runtime state with owner-only file permissions.
