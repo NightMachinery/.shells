@@ -63,10 +63,14 @@ def main():
                 page.goto(f'http://127.0.0.1:{server.server_port}/');page.wait_for_selector('.episode')
                 page.wait_for_function("document.getElementById('podcast-cover').naturalWidth === 512")
                 assert page.locator('#count').inner_text()=='(89 of 90)'
-                date=page.locator('.episode-date time').first
-                assert date.locator('.calendar-month').all_text_contents() == ['Shahrivar 1403', 'September 2024']
+                date=page.locator('.dual-date').first
+                assert date.locator('.calendar-month').all_text_contents() == ['Shahrivar', 'September']
+                assert date.locator('.calendar-year').all_text_contents() == ['1403', '2024']
                 assert date.locator('.calendar-day').all_text_contents() == ['31', '21']
-                assert date.get_attribute('datetime') == '2024-09-21'
+                assert date.locator('time').evaluate_all("(dates) => dates.map(date => date.dateTime)") == ['2024-09-21'] * 2
+                assert date.locator('.episode-timing').inner_text().splitlines() == ['Saturday', '25 min']
+                assert date.evaluate("(row) => [...row.children].every(chip => chip.offsetTop === row.firstElementChild.offsetTop)")
+                assert date.locator('.calendar-month').evaluate_all("(months) => months.every(month => month.clientHeight <= parseFloat(getComputedStyle(month).lineHeight) + 1)")
                 assert not any('.mp3' in t or '_' in t for t in page.locator('.episode h3').all_text_contents())
                 page.get_by_text('YouTube sign-in', exact=True).click()
                 sign_in=page.get_by_role('link', name='Sign in to YouTube')
@@ -140,17 +144,19 @@ def main():
             older['episodes'][1]['published_estimate']='20210925'
             page.route('**/api/catalog*',lambda route:route.fulfill(json=older),times=1)
             page.goto(f'http://127.0.0.1:{server.server_port}/')
-            page.get_by_text('Around 1400 Jalali / 2021 Gregorian').wait_for()
+            page.get_by_text('≈ 1400',exact=True).wait_for()
             assert page.get_by_role('button',name='Check exact date').count()==0
             page.goto(f'http://127.0.0.1:{server.server_port}/')
             page.wait_for_selector('.episode')
             row=page.locator('.episode').first
-            assert row.get_by_text('Around 1400 Jalali / 2021 Gregorian').is_visible()
+            assert row.locator('.estimated-years .calendar-tile').all_text_contents() == ['≈ 1400', '≈ 2021']
+            assert row.locator('.estimated-years .episode-timing').inner_text() == '25 min'
             row.get_by_role('button',name='Check exact date').click()
-            row.locator('time').wait_for()
-            assert row.locator('time').get_attribute('title').endswith('1400/Mehr7/3 Saturday 25/September9/2021')
-            assert row.locator('.calendar-month').all_text_contents() == ['Mehr 1400', 'September 2021']
-            assert row.locator('time').get_attribute('datetime')=='2021-09-25'
+            row.locator('time').first.wait_for()
+            assert row.locator('.dual-date').get_attribute('title').endswith('1400/Mehr7/3 Saturday 25/September9/2021')
+            assert row.locator('.calendar-month').all_text_contents() == ['Mehr', 'September']
+            assert row.locator('.calendar-year').all_text_contents() == ['1400', '2021']
+            assert row.locator('time').first.get_attribute('datetime')=='2021-09-25'
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             if args.screenshots:
                 page.locator('#episode-list').scroll_into_view_if_needed()

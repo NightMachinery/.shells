@@ -31,46 +31,72 @@ function displayTitle(e) {
 }
 const dateLookups = new Map();
 const jalaliYearFormat = new Intl.DateTimeFormat('en-u-ca-persian', {year:'numeric', timeZone:'UTC'});
-function estimatedEpisodeYear(episode) {
-  if (episode.published_estimate_display) return episode.published_estimate_display;
+function estimatedEpisodeYears(episode) {
+  const cached = /^Around (\d+) Jalali \/ (\d+) Gregorian$/.exec(episode.published_estimate_display || '');
+  if (cached) return {jalali:cached[1], gregorian:cached[2]};
   const raw = episode.published_estimate;
-  if (!raw || !/^\d{8}$/.test(raw)) return '';
+  if (!raw || !/^\d{8}$/.test(raw)) return null;
   const year = raw.slice(0,4);
   const day = new Date(`${year}-${raw.slice(4,6)}-${raw.slice(6,8)}T00:00:00Z`);
-  if (!Number.isFinite(day.getTime())) return '';
+  if (!Number.isFinite(day.getTime())) return null;
   const jalali = jalaliYearFormat.formatToParts(day).find(part => part.type === 'year')?.value;
-  return jalali && jalaliYearFormat.resolvedOptions().calendar === 'persian'
-    ? `Around ${jalali} Jalali / ${year} Gregorian` : `Around ${year} Gregorian`;
+  return {jalali:jalaliYearFormat.resolvedOptions().calendar === 'persian' ? jalali : null, gregorian:year};
 }
-function calendarTile(day, month, year, caption, kind) {
-  const tile = node('span', undefined, 'calendar-tile ' + kind);
+function calendarTile(day, month, year, kind, isoDate) {
+  const tile = node('time', undefined, 'calendar-tile ' + kind);
+  tile.dateTime = isoDate;
   const detail = node('span', undefined, 'calendar-detail');
-  detail.append(node('span', `${month} ${year}`, 'calendar-month'), node('span', caption, 'calendar-caption'));
+  detail.append(node('span', month, 'calendar-month'), node('span', year, 'calendar-year'));
   tile.append(node('span', day, 'calendar-day'), detail);
   return tile;
 }
+function episodeTiming(weekday, length) {
+  const timing = node('span', undefined, 'episode-timing');
+  if (weekday) timing.append(node('span', weekday, 'episode-weekday'));
+  if (length) timing.append(node('span', length, 'episode-length'));
+  return timing;
+}
 function renderEpisodeDate(episode, catalog) {
   const line = node('div', undefined, 'episode-date');
+  const length = duration(episode.duration);
   if (episode.published_display) {
-    const date = node('time', undefined, 'dual-date');
+    const date = node('div', undefined, 'dual-date');
     const parts = /^(\d+)\/([A-Za-z]+)\d+\/(\d+) ([A-Za-z]+) (\d+)\/([A-Za-z]+)\d+\/(\d+)$/.exec(episode.published_display);
+    const raw = episode.published.replace(/-/g, '');
+    const isoDate = `${raw.slice(0,4)}-${raw.slice(4,6)}-${raw.slice(6,8)}`;
     if (parts) {
       const [, jalaliYear, jalaliMonth, jalaliDay, weekday, gregorianDay, gregorianMonth, gregorianYear] = parts;
-      date.append(calendarTile(jalaliDay, jalaliMonth, jalaliYear, 'Jalali', 'jalali-date'),
-        calendarTile(gregorianDay, gregorianMonth, gregorianYear, `${weekday} · Gregorian`, 'gregorian-date'));
+      date.append(calendarTile(jalaliDay, jalaliMonth, jalaliYear, 'jalali-date', isoDate),
+        episodeTiming(weekday, length),
+        calendarTile(gregorianDay, gregorianMonth, gregorianYear, 'gregorian-date', isoDate));
     } else {
-      date.textContent = episode.published_display;
+      const time = node('time', episode.published_display);
+      time.dateTime = isoDate;
+      line.append(time);
+      if (length) line.append(episodeTiming('', length));
+      return line;
     }
-    const raw = episode.published.replace(/-/g, '');
-    date.dateTime = `${raw.slice(0,4)}-${raw.slice(4,6)}-${raw.slice(6,8)}`;
     const label = episode.source_label === 'Telegram' ? 'Original post date' : 'Original upload date';
     date.title = `${label}: ${episode.published_display}`;
     line.append(date);
   } else {
-    const estimate = estimatedEpisodeYear(episode);
+    const estimate = estimatedEpisodeYears(episode);
     const canCheck = catalog.episode_date_lookup && !episode.local;
-    if (estimate || canCheck) line.classList.add('date-estimate');
-    if (estimate) line.append(node('span', estimate));
+    if (estimate) {
+      const years = node('div', undefined, 'dual-date estimated-years');
+      if (estimate.jalali) {
+        const jalali = node('span', `≈ ${estimate.jalali}`, 'calendar-tile jalali-date');
+        jalali.title = `Approximate Jalali year ${estimate.jalali}`;
+        years.append(jalali);
+      }
+      if (length) years.append(episodeTiming('', length));
+      const gregorian = node('span', `≈ ${estimate.gregorian}`, 'calendar-tile gregorian-date');
+      gregorian.title = `Approximate Gregorian year ${estimate.gregorian}`;
+      years.append(gregorian);
+      line.append(years);
+    } else if (length) {
+      line.append(episodeTiming('', length));
+    }
     if (!canCheck) return line;
     const key = `${catalog.current_podcast}:${episode.id}`;
     const lookup = dateLookups.get(key);
@@ -177,7 +203,6 @@ $('show-all').textContent = `Show all ${sourceEpisodes.length.toLocaleString()}`
     const date = renderEpisodeDate(e, d);
     if (date.childNodes.length) body.append(date);
     const meta=node('div',undefined,'meta');meta.dir='ltr';
-    if(e.duration)meta.append(node('span',duration(e.duration),'episode-length'));
     if(sortByViews && Number.isFinite(e.view_count))meta.append(node('span',`${e.view_count.toLocaleString()} ${e.view_count===1?'view':'views'}`,'episode-views'));
     if(e.is_short)meta.append(node('span','YouTube Short','badge'));
     if(e.archived)meta.append(node('span','Archived','badge archived'));

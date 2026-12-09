@@ -174,22 +174,22 @@ h2 span { font-size: 11px; color: var(--muted); font-weight: 400; margin-inline-
 .episode>input { margin-top: 5px; }
 .episode-content { min-width: 0; }
 .episode h3 { font-size: 16px; font-weight: 650; line-height: 1.55; margin: 0; overflow-wrap: anywhere; text-align: start; text-wrap: pretty; }
-.episode-date { margin-block: 8px; font-size: 12px; line-height: 1.5; }
-.dual-date { display: grid; width: fit-content; max-width: 100%; grid-template-columns: repeat(2,minmax(0,max-content)); gap: 6px; font-variant-numeric: tabular-nums; }
-.calendar-tile { display: inline-flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 8px; }
-.jalali-date { background: var(--jalali-bg); color: var(--jalali-ink); }
-.gregorian-date { background: var(--gregorian-bg); color: var(--gregorian-ink); }
-.calendar-day { font: 600 22px/1 Georgia,serif; min-width: 1ch; text-align: center; }
-.calendar-detail { display: grid; min-width: 0; }
-.calendar-month { font-size: 11px; font-weight: 700; }
-.calendar-caption { font-size: 10px; }
-.date-estimate { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; color: var(--muted); }
-.date-estimate > span:first-child { padding: 3px 7px; border-radius: 6px; background: var(--gregorian-bg); color: var(--gregorian-ink); }
+.episode-date { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; margin-block-start: 7px; font-size: 12px; line-height: 1.4; }
+.dual-date { display: grid; max-width: 100%; grid-template-columns: minmax(0,1fr) max-content minmax(0,1fr); gap: 5px; font-variant-numeric: tabular-nums; }
+.calendar-tile,.episode-timing { padding: 4px 7px; border-radius: 7px; }
+.calendar-tile { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.jalali-date { grid-column: 1; background: var(--jalali-bg); color: var(--jalali-ink); }
+.gregorian-date { grid-column: 3; background: var(--gregorian-bg); color: var(--gregorian-ink); }
+.calendar-day { font: 600 20px/1 Georgia,serif; }
+.calendar-detail { display: grid; min-width: 0; font-size: 10px; line-height: 1.25; }
+.calendar-month { font-weight: 700; overflow-wrap: anywhere; }
+.episode-timing { display: grid; grid-column: 2; align-content: center; justify-items: center; row-gap: 1px; background: var(--background); color: var(--muted); font-size: 10px; line-height: 1.25; }
+.episode-weekday { color: var(--text); font-weight: 650; }
+.estimated-years .calendar-tile { font-size: 11px; font-weight: 650; white-space: nowrap; }
 .date-lookup { border: 0; border-radius: 0; padding: 0; min-height: 28px; background: transparent; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .date-lookup:hover { background: transparent; }
 .date-error { flex-basis: 100%; color: var(--error); }
 .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; color: var(--muted); font-size: 12px; line-height: 1.6; margin-block-start: 5px; font-variant-numeric: tabular-nums; }
-.meta .episode-length + .episode-views { border-inline-start: 1px solid var(--line); padding-inline-start: 9px; }
 .episode-length { white-space: nowrap; }
 .download-state { display: inline-flex; align-items: center; flex: 0 0 88px; min-height: 19px; order: 1; }
 .badge { padding: 1px 6px; border-radius: 4px; background: var(--badge-bg); color: var(--badge-text); font-size: 10px; white-space: nowrap; }
@@ -221,6 +221,7 @@ footer { color: var(--muted); font-size: 11px; line-height: 1.7; padding-top: 12
   .actions { grid-column: 2; justify-content: flex-start; border-top: 1px solid var(--line); padding-top: 8px; }
   .actions button,.actions a { min-height: 36px; }
   .meta .download-state { display: none; }
+  .meta:not(:has(> :not(.download-state))) { display: none; }
   .list-toolbar { gap: 5px; }
   .bulk-actions:not(:has(button:enabled)) { display: none; }
   #pagination-top { flex: 1; justify-content: flex-end; }
@@ -246,6 +247,11 @@ footer { color: var(--muted); font-size: 11px; line-height: 1.7; padding-top: 12
   .actions button { padding: 5px 7px; }
 }
 @media(max-width:360px) {
+  .dual-date { gap: 4px; }
+  .calendar-tile,.episode-timing { padding-inline: 5px; }
+  .calendar-tile { gap: 3px; padding-inline: 4px; }
+  .calendar-day { font-size: 18px; }
+  .calendar-detail { font-size: 9px; }
   .actions { gap: 4px; }
   .actions a { padding-inline: 1px; }
   .actions .primary { min-width: 65px; }
