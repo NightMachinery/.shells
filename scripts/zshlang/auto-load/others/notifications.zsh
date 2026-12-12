@@ -88,6 +88,17 @@ function notif-os {
     #: Dedicated apps accept an argv click action, encoded as literal JSON.
     local -a on_click=("${notif_on_click[@]}")
 
+    if test -z "$msg" ; then
+        #: terminal-notifier prints its help instead of posting an empty
+        #: message, so the title becomes the body.
+        msg="$title"
+        title=''
+    fi
+    if test -z "$msg" ; then
+        ecerr "$0: nothing to show: both title and message are empty"
+        return 1
+    fi
+
     if isServer ; then
         return 0
     fi

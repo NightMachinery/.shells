@@ -40,6 +40,14 @@ printf "%s\\n" "$0" "$@" >> "$TEST_NOTIFY_LOG"' > "$app_file"
     notif_app=agents notif_ignore_dnd_p=y notif-os title message || exit 1
     [[ "$(<"$TEST_NOTIFY_LOG")" == *-ignoreDnD* ]] || exit 1
     command rm "$TEST_NOTIFY_LOG"
+    #: An empty message would make terminal-notifier print its help instead.
+    notif_app=agents notif-os 'Timer: tea' '' || exit 1
+    local -a empty_body=("${(@f)$(<"$TEST_NOTIFY_LOG")}")
+    check empty-body-title "${empty_body[$(( ${empty_body[(Ie)-title]} + 1 ))]}" '\'
+    check empty-body-message "${empty_body[$(( ${empty_body[(Ie)-message]} + 1 ))]}" '\Timer: tea'
+    command rm "$TEST_NOTIFY_LOG"
+    notif_app=agents notif-os '' '' 2>/dev/null && exit 1
+    [[ ! -e "$TEST_NOTIFY_LOG" ]] || exit 1
     notif-os-dismiss-agent || exit 1
     check agent-only-dismiss "$(<"$TEST_NOTIFY_LOG")" "${HOME}/Applications/Agent Bells.app/Contents/MacOS/terminal-notifier"$'\n-remove\nALL'
     command rm "$TEST_NOTIFY_LOG"

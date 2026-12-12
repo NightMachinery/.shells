@@ -72,16 +72,18 @@ function timer {
 
     sleep-neon $(($t * 60)) && {
         if bool $notify ; then
-            local header='Timer'
+            local header='Timer' body="${msg}"
             if (( t == 0 )) ; then
                 header="Alarm"
             fi
-            if test -n "$msg" ; then
-                header="${header}: $msg"
+            if test -z "$body" ; then
+                #: terminal-notifier refuses an empty message.
+                body="Time is up"
+                (( t != 0 )) && body="${t} min are up"
             fi
 
             #: The one caller that bypasses Do Not Disturb by default.
-            notif_ignore_dnd_p="${notif_ignore_dnd_p:-y}" notif-os "$header" ""
+            notif_ignore_dnd_p="${notif_ignore_dnd_p:-y}" notif-os "$header" "$body"
         fi
 
         mark-me-if-unmarked "TIMER"

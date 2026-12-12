@@ -126,7 +126,9 @@ macOS Focus allowlists and notification settings can also affect what is shown.
 
 `notif_app=agents`, `notif_app=mail`, and `notif_app=done` select the dedicated
 identities for `notif-os` and `notif-os-remove`. The default remains the generic notifier for
-unrelated shell notifications. `notif-os-dismiss-agent` clears only Agent Bells'
+unrelated shell notifications. The generic notifier prints its help, and posts
+nothing, when the message is empty, so `notif-os` moves a lone title into the
+message and refuses when both are empty. `notif-os-dismiss-agent` clears only Agent Bells'
 delivered desktop notifications. It does not stop a ringing job, remove a queued
 Telegram escalation, or touch mail or Agent Done. Per-session acknowledgement
 still cancels the individual agent's notification and its Telegram escalation.
