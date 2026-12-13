@@ -130,10 +130,9 @@ https://garden.lilf.ir {
   respond "pained gold spots accumulated"
 }
 
-deluge.lilf.ir {
- encode zstd gzip
- reverse_proxy localhost:8666
-}
+#: deluge.lilf.ir is NOT served here any more: it goes through the Cloudflare tunnel,
+#: behind an Access login (the deluge application), like llm.lilf.ir. A block here would
+#: let anyone reaching this server directly skip that login.
 
 # org.lilf.ir {
 #  encode zstd gzip
@@ -142,9 +141,10 @@ deluge.lilf.ir {
 
 ##
 # hook.android.lilf.ir:8443 {
-android.lilf.ir:8443, api.android.lilf.ir:8443, hook.android.lilf.ir:8443 {
- reverse_proxy localhost:8445
-}
+#: @disabled/2026-12-13 nothing listens on 8445 any more; uncomment when the backend returns.
+# android.lilf.ir:8443, api.android.lilf.ir:8443, hook.android.lilf.ir:8443 {
+#  reverse_proxy localhost:8445
+# }
 # android.lilf.ir:8443, api.android.lilf.ir:8443 {
 #  reverse_proxy localhost:8446
 # }
