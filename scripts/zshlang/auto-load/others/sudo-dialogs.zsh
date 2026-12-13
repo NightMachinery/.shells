@@ -24,7 +24,13 @@ function night-sudo-dialogs-install {
     #: compared byte for byte with the installed one. An ad-hoc signature has
     #: no timestamp, so an unchanged source builds to the same binary, the
     #: same code hash, and the keychain item keeps trusting it. A changed
-    #: binary is a new code hash: re-run its =setup= afterwards.
+    #: binary is a new code hash, which the stored password does not trust.
+    #:
+    #: So, given a terminal, it then runs the helper's =setup= (which asks
+    #: for the sudo password twice) whenever no password is stored or the
+    #: helper changed. Setup stays a separate step inside: it must run as
+    #: you, from the installed path, to write your login keychain, while the
+    #: install runs as root.
     #:
     #: Usage: night-sudo-dialogs-install [--check]
     ##
@@ -102,17 +108,23 @@ libexec=/usr/local/libexec
 /bin/rm -f "${libexec}/claude-askpass"
 ' night-sudo-dialogs "${askpass_src}" "${touchid_new}" "${pinentry_src}" || {
                 ecerr "$0: the root step failed" ; return 1 }
-            if (( ${stale[(Ie)night-askpass-touchid]} )) ; then
-                ecbold "Touch ID helper changed: run /usr/local/libexec/night-askpass-touchid setup (it asks for your login password once)"
-            fi
         fi
 
         if [[ -x "${libexec}/night-askpass-touchid" ]] ; then
             local report
             report="$("${libexec}/night-askpass-touchid" check 2>&1)"
             ecgray "${report}"
-            if [[ "${report}" == *'password stored: false'* ]] ; then
-                ecbold "No stored password yet: run /usr/local/libexec/night-askpass-touchid setup"
+            #: A new binary is a new code hash, which the stored item does
+            #: not trust; store the password again. Only with a terminal to
+            #: type it into; unattended runs just say so.
+            if [[ -z "${check_p}" ]] && { [[ "${report}" == *'password stored: false'* ]]                 || (( ${stale[(Ie)night-askpass-touchid]} )) } ; then
+                if [[ -t 0 && -t 1 ]] ; then
+                    ecgray "$0: storing the sudo password for Touch ID"
+                    "${libexec}/night-askpass-touchid" setup || {
+                        ecerr "$0: setup failed; re-run: ${libexec}/night-askpass-touchid setup" ; return 1 }
+                else
+                    ecbold "Touch ID needs the password stored: run ${libexec}/night-askpass-touchid setup"
+                fi
             fi
         fi
         [[ -z "${check_p}" || ${#stale} == 0 ]]

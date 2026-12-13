@@ -47,8 +47,7 @@ The full list, shared with Linux hosts, is "Security hardening" in
 - A new shell warns in one line when `sudo`, `ssh`, `gpg`, `git` or another
   security-critical command resolves outside the system and Homebrew bin
   directories. Check that a fresh interactive shell prints nothing.
-- Run `night-sudo-dialogs-install`, then
-  `/usr/local/libexec/night-askpass-touchid setup`. See
+- Run `night-sudo-dialogs-install` in a terminal. See
   [Sudo dialogs](#sudo-dialogs).
 - Doom Emacs has its own list in `~/doom.d/bootstrap/README.org`.
 
@@ -75,12 +74,14 @@ file. The installer also removes the old `claude-askpass` link. Re-run it
 after pulling changes to either source; it skips the root step when every
 copy is current.
 
-Then run `/usr/local/libexec/night-askpass-touchid setup` once. It stores the
-sudo password in the login keychain (service `night-askpass-sudo`), readable
-without a prompt only by that binary, identified by its code hash. A rebuilt
-binary with a new hash cannot read it: the installer says when that happened
-(after a source or compiler change), and `setup` must be run again. `remove`
-deletes the stored password; `check` prints the helper's safety checks.
+When no password is stored, or the helper was rebuilt, the installer then
+runs `/usr/local/libexec/night-askpass-touchid setup`, which asks for the sudo
+password twice. It stores it in the login keychain (service
+`night-askpass-sudo`), readable without a prompt only by that binary,
+identified by its code hash, so a rebuilt binary (after a source or compiler
+change) needs it stored again. Without a terminal the installer only says to
+run `setup`. `remove` deletes the stored password; `check` prints the
+helper's safety checks.
 
 These dialogs are owner interactions; do not invoke them during unattended
 setup. Touch ID for sudo in a terminal is a separate mechanism,
