@@ -181,9 +181,14 @@ function tmuxnew {
 
     #: A server started by this very call would hand its macOS permission
     #: attribution to every pane it ever runs; [agfi:tmux-server-ensure] has
-    #: kitty start it when this shell is not kitty's.
+    #: kitty start it when this shell is not kitty's. It fails only when an
+    #: unreachable server of ours is still running; `tmux new' would then
+    #: start a second server and run this job twice.
     if (( ${+functions[tmux-server-ensure]} )) ; then
-        tmux-server-ensure || true
+        if ! tmux-server-ensure ; then
+            ecerr "$0: not starting ${(qq)1}: see the unreachable tmux server above"
+            return 1
+        fi
     fi
 
     command tmux new -d -s "$@"

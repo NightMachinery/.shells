@@ -92,6 +92,9 @@ one hook covers all of them.
   socket that a bare `tmux` would use, through `zsh/net/socket`. It needs no
   fork and cannot start a server by accident. The socket file proves nothing,
   since it survives a crash.
+- **Nothing answers, but a server of ours is still bound to the path:** revive
+  it with `SIGUSR1`, or fail if it stays silent. See
+  [Unreachable servers](#unreachable-servers).
 - **No server, and this shell already answers to kitty** (the normal boot,
   kitty running `zsh -c ivy`): return, and let `tmuxnew` start it as before.
 - **Otherwise:** ask kitty over its remote-control socket
@@ -245,6 +248,50 @@ If you granted the remote-shell daemon anything while working around the bad
 server, revoke it under System Settings → Privacy & Security. With the server
 fixed, only commands typed directly into a mosh shell answer to the daemon,
 and denying them is the right default.
+
+## Unreachable servers
+
+An **unreachable server** is a tmux server that is still running but no longer
+answers on its socket path, because the socket file was deleted or replaced.
+When a tmux client cannot connect, tmux starts a second server on the same
+path. The first one lives on, out of reach of every `tmux` command, and its
+panes keep running.
+
+The incident (2026-12): a server from 2026-11-14 became unreachable, and on
+2026-12-06 `tmux-server-ensure` had kitty start a new one on the same path.
+We never learned whether its socket file was deleted or the server stopped
+accepting connections. A week later, `ivy` started the boot jobs again in the
+new server. Each one met its copy in the old server:
+
+- BrishGarden refused to start because port 7230 was taken.
+- `omni-history` exited every 10 s under `reval-notifexit`, with a
+  notification each time.
+- The clipboard listener lost port 6070 to the old copy.
+- The old server still ran an Emacs GUI holding `server_gui`.
+
+What prevents and reports it now:
+
+- [agfi:tmux-server-unreachable-pids] lists our tmux servers that are bound
+  to our socket path but are not the one answering there. It runs `ps` and
+  `lsof`, so it is called only when something is already wrong, or once at
+  boot.
+- [agfi:tmux-server-ensure], when nothing answers, first runs
+  [agfi:h-tmux-server-revive]. That sends `SIGUSR1` to such a server, which
+  tmux documents as "recreate the socket", so the old server comes back with
+  its sessions. If it still does not answer (it is hung), `ensure` fails, and
+  `tmuxnew` refuses rather than start a second server. A missing job is plain
+  to see; two copies of it are not.
+- `ivy` and `tmux-server-doctor` run [agfi:tmux-server-unreachable-report],
+  which names each unreachable server, its start time, its pane processes
+  and the `kill` to run.
+
+To clean one up: save anything open in it (an Emacs there may hold unsaved
+buffers), `kill <pid>`, check for orphans by PID, then respawn the dead panes
+in the live server (`tmux respawn-pane -t <session>`).
+
+Not covered: a bare `tmux` command, which skips `tmuxnew`, still starts a
+second server when the first is unreachable (see the list under
+`tmux-server-ensure` above).
 
 ## Untested
 

@@ -212,6 +212,10 @@ function ivy {
         if (( $? == 1 )) ; then
             tmux-server-doctor || true
         fi
+
+        #: An older server whose socket this one replaced still runs its own
+        #: copies of the boot jobs; say so while you are at kitty to act.
+        tmux-server-unreachable-report || true
     fi
 
     #: The ivy session, not a running tmux server, is what says startup has

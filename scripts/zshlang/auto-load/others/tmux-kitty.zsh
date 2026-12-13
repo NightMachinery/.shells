@@ -49,6 +49,94 @@ function tmux-server-live-p {
     exec {fd}>&-
 }
 
+function tmux-server-unreachable-pids {
+    : "prints the pid of each tmux server of ours that is bound to our socket path but does not answer there, one per line"
+    #: Such a server lost its socket: the file was deleted, or the server
+    #: stopped accepting and the next tmux client unlinked it and started a
+    #: second server. Its panes keep running, out of reach of every tmux
+    #: command, and each boot job started again in the new server fights
+    #: its copy for the same port or file. On 2026-12-06 one from 2026-11-14
+    #: kept the BrishGarden port for a week. See =docs/tmux-kitty-tcc.md=.
+    #:
+    #: Forks ps and lsof, so call it only when something is already wrong or
+    #: once at boot, never on every tmuxnew.
+    ##
+    isdefined-cmd lsof || return 0
+
+    h-tmux-server-socket
+    local sock="${REPLY}"
+    #: lsof reports the bound path with symlinks resolved (/private/tmp on
+    #: macOS); resolve the directory, since the socket may be gone.
+    sock="${sock:h:A}/${sock:t}"
+
+    local live_pid=''
+    if tmux-server-live-p ; then
+        live_pid="$(command tmux display-message -p '#{pid}' 2>/dev/null)"
+    fi
+
+    #: A tmux server daemonizes, so its parent is init; clients have a shell.
+    local pid ppid uid comm name
+    command ps -axo pid=,ppid=,uid=,comm= | while read -r pid ppid uid comm ; do
+        [[ "${comm:t}" == tmux && "${ppid}" == 1 && "${uid}" == "${UID}" ]] || continue
+        [[ "${pid}" == "${live_pid}" ]] && continue
+
+        command lsof -a -U -p "${pid}" -Fn 2>/dev/null | while IFS= read -r name ; do
+            if [[ "${name}" == "n${sock}" ]] ; then
+                print -r -- "${pid}"
+                break
+            fi
+        done
+    done
+}
+
+function tmux-server-unreachable-report {
+    : "warns about each unreachable tmux server (see tmux-server-unreachable-pids) and what still runs in it; returns 1 when there is one"
+    local -a pids=( ${(f)"$(tmux-server-unreachable-pids)"} )
+    (( ${#pids} )) || return 0
+
+    local pid started
+    for pid in "${pids[@]}" ; do
+        started="$(command ps -o lstart= -p "${pid}")"
+        started="${(j: :)${=started}}" #: ps pads it with spaces
+        ecerr "$0: tmux server ${pid}, started ${started}, is still running but unreachable: its socket was replaced or deleted."
+        ecerr "  Its panes still run, and fight this server's copies for ports and files:"
+        command ps -axo pid=,ppid=,command= | awk -v p="${pid}" '$2 == p { print "    " substr($0, 1, 150) }' >&2
+        ecerr "  Save anything open in it, then: kill ${pid}"
+    done
+    return 1
+}
+
+function h-tmux-server-revive {
+    : "when no tmux server answers but one of ours is still bound to our socket path, has it recreate the socket; returns 1 if that one still does not answer"
+    #: tmux(1): SIGUSR1 makes the server recreate its socket. Better than
+    #: what a bare tmux command does next, which is to start a second server
+    #: and leave the first running unreachable.
+    ##
+    local -a pids=( ${(f)"$(tmux-server-unreachable-pids)"} )
+    (( ${#pids} )) || return 0
+
+    if (( ${#pids} > 1 )) ; then
+        ecerr "$0: several unreachable tmux servers own our socket path (${pids[*]}); not choosing one"
+        tmux-server-unreachable-report
+        return 1
+    fi
+
+    local pid="${pids[1]}"
+    ecgray "$0: tmux server ${pid} is running but its socket does not answer; asking it to recreate the socket (SIGUSR1)"
+    command kill -USR1 "${pid}" || return 1
+
+    zmodload zsh/zselect 2>/dev/null
+    local i
+    for (( i = 0 ; i < 40 ; i++ )) ; do
+        tmux-server-live-p && return 0
+        zselect -t 5 #: centiseconds
+    done
+
+    ecerr "$0: tmux server ${pid} did not answer after SIGUSR1 (hung?). Not starting a second server beside it."
+    tmux-server-unreachable-report
+    return 1
+}
+
 function tmux-server-responsible-get {
     : "prints '<pid> <executable>' of the process TCC holds responsible for the running tmux server"
     local server
@@ -70,7 +158,9 @@ function tmux-server-kitty-p {
 }
 
 function tmux-server-doctor {
-    : "says which process the running tmux server answers to, and what to do when it is not kitty"
+    : "says which process the running tmux server answers to, and what to do when it is not kitty; also reports unreachable servers"
+    tmux-server-unreachable-report || true
+
     if ! tmux-server-live-p ; then
         ecgray "$0: no tmux server is running"
         return 0
@@ -100,15 +190,19 @@ function tmux-server-ensure {
     #: With a server already up it is one connect(2) and no fork, so
     #: [agfi:tmuxnew] can afford it on every call.
     #:
-    #: Never fails the caller. When kitty cannot start the server it says why,
-    #: and the caller starts it the old way, from wherever it is: a server
-    #: with the wrong attribution beats no tmux from the phone while the
-    #: Mac's GUI is down.
+    #: Fails the caller only when a server of ours is still running but
+    #: unreachable and cannot be revived ([agfi:h-tmux-server-revive]): a new
+    #: server beside it would run every boot job twice. Otherwise, when kitty
+    #: cannot start the server it says why, and the caller starts it the old
+    #: way, from wherever it is: a server with the wrong attribution beats no
+    #: tmux from the phone while the Mac's GUI is down.
     ##
     local timeout="${tmux_server_ensure_timeout:-5}"
 
-    isDarwin || return 0
     tmux-server-live-p && return 0
+    h-tmux-server-revive || return 1
+    tmux-server-live-p && return 0
+    isDarwin || return 0
 
     local self
     if self="$(darwin-responsible-get)" && h-darwin-kitty-exe-p "${self#* }" ; then
