@@ -551,7 +551,18 @@ function envless {
     "${engine[@]}" "${opts[@]}" "${cmd[@]}"
 }
 
-alias zsh-restart='ZSH_PWD="$PWD" envless_engine=(exec env -i) envless_vars=(ZSH_PWD) envless zsh'
+unalias zsh-restart 2>/dev/null
+function zsh-restart {
+    #: `nohistory' only unsets HISTFILE, which `env -i' would lose: startup
+    #: sets it again. ZSH_NOHISTORY tells the new shell to unset it, too
+    #: (see personal/config.zsh).
+    local nohistory=''
+    if [[ -z "${HISTFILE}" ]] ; then
+        nohistory=y
+    fi
+
+    ZSH_PWD="$PWD" ZSH_NOHISTORY="${nohistory}" envless_engine=(exec env -i) envless_vars=(ZSH_PWD ZSH_NOHISTORY) envless zsh
+}
 alias sbb='zsh-restart'
 alias sss='zsh-restart'
 ##
