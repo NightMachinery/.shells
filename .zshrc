@@ -516,6 +516,14 @@ function nightsh-load-zshrc() {
     # --height='${FZF_TMUX_HEIGHT:=75%}'
     # --sync # did not solve the weird fzf bug
   )
+  function fztab-bang-escape {
+    #: Zsh's completion drops the backslash of a typed =\!= from PREFIX (it
+    #: keeps =\ =), but fzf-tab shows candidates shell-quoted (=a\!b=). So
+    #: the query =a!= matched nothing, a leading =!le= became fzf's negation,
+    #: and inserting it back gave a live history =!=. Escape every =!= once.
+    local s="${1//\\!/!}"
+    print -r -- "${s//!/\\!}"
+  }
   function fztab-query-to-word {
     #: fzf-tab inserts the query fzf prints (with =compadd -Q=) when nothing is
     #: selected: print-query (Alt-Enter), or Enter with no match. That query is
@@ -539,7 +547,7 @@ function nightsh-load-zshrc() {
       if ! fzf-exact-p ; then
         term="${term#\'}" #: the exact-match marker =fz-createquery= adds
       fi
-      words+="$term"
+      words+="$(fztab-bang-escape "$term")"
     done
     print -r -- "${(j: :)words}"
   }
@@ -549,7 +557,7 @@ function nightsh-load-zshrc() {
     local -a opts=()
     for arg in "$@" ; do
         if [[ "$arg" =~ '^(?:--query|-q)=(.*)' ]] ; then
-          query_typed="${match[1]}"
+          query_typed="$(fztab-bang-escape "${match[1]}")"
           query="$(fz-createquery "$query_typed")" @TRET
 
           opts+="--query=${query}"
