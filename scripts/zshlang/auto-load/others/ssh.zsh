@@ -108,15 +108,23 @@ function firewall-allow-mosh-darwin() {
 function h-firewall-allow-app-darwin() {
   #: Register an ad-hoc signed binary with the macOS Application Firewall (ALF),
   #: or with --check report what ALF claims about it. Shared by
-  #: [agfi:firewall-allow-mosh-darwin] and [agfi:tailscale-firewall-allow-darwin];
-  #: the former explains why such binaries need this.
+  #: [agfi:firewall-allow-mosh-darwin], [agfi:tailscale-firewall-allow-darwin]
+  #: and [agfi:firewall-block-node-darwin]; the first explains why such binaries
+  #: need this. --block registers it blocked instead of allowed.
   #:
-  #: @usage h-firewall-allow-app-darwin [--check] CALLER SYMLINK_PATH RESOLVED_PATH
+  #: @usage h-firewall-allow-app-darwin [--block] [--check] CALLER SYMLINK_PATH RESOLVED_PATH
   ##
-  local check_p=n
-  if [[ "$1" == '--check' ]] ; then
-    check_p=y
+  local check_p=n block_p=n
+  while [[ "$1" == --(check|block) ]] ; do
+    case "$1" in
+      --check) check_p=y ;;
+      --block) block_p=y ;;
+    esac
     shift
+  done
+  local want='is permitted' want_label='permitted' decide='--unblockapp'
+  if bool "${block_p}" ; then
+    want='is blocked' want_label='blocked' decide='--blockapp'
   fi
   local caller="$1" sym="$2" abs="$3"
   assert-args caller sym abs @RET
@@ -145,11 +153,13 @@ function h-firewall-allow-app-darwin() {
     #: reporting "not part of the firewall" even after a successful run. That
     #: is expected, not a failure. socketfilterfw also exits 0 for an
     #: unregistered app, so the text is the only signal either way.
-    if "$fw" --getappblocked "$abs" 2>/dev/null | grep -q -- 'is permitted' ; then
-      ec "${caller}: ALF lists ${abs} as permitted."
+    #: An unregistered app reads "is permitted" too, so only a block is
+    #: proof of anything for --block.
+    if "$fw" --getappblocked "$abs" 2>/dev/null | grep -q -- "${want}" ; then
+      ec "${caller}: ALF lists ${abs} as ${want_label}."
       return 0
     else
-      ecerr "${caller}: NOT ALLOWED -- ${abs}"
+      ecerr "${caller}: NOT ${(U)want_label} -- ${abs}"
       return 1
     fi
   fi
@@ -163,7 +173,39 @@ function h-firewall-allow-app-darwin() {
   #: Only the resolved path: ALF canonicalises symlinks on --add anyway.
   reval-ec "$sudo_cmd[@]" "$fw" --remove "$abs"
   reval-ec "$sudo_cmd[@]" "$fw" --add "$abs" @RET
-  reval-ec "$sudo_cmd[@]" "$fw" --unblockapp "$abs" @RET
+  reval-ec "$sudo_cmd[@]" "$fw" "${decide}" "$abs" @RET
+}
+
+function firewall-block-node-darwin {
+  : "usage: firewall-block-node-darwin [--check]
+Block incoming connections for the current Homebrew node in the macOS firewall."
+  #: Homebrew's node is ad-hoc signed and lives at a new path for every
+  #: version, so after each upgrade the firewall asks again "Do you want the
+  #: application node to accept incoming network connections?", naming no
+  #: script, since everything from the Paseo daemon to MCP servers and dev
+  #: servers runs through the one binary. This answers Deny ahead of time for
+  #: the current path; rules for older versions are left as they are.
+  #: Loopback is never filtered, so local servers and clients keep working.
+  #:
+  #: Reading needs no root: when the current node is already blocked it
+  #: returns at once, so [agfi:chronic-all] can call it at every login and
+  #: only asks for the password (sudo -A) after an upgrade. --check only reports.
+  ##
+  isDarwin || return 0
+  local node_sym="${commands[node]}"
+  [[ -n "${node_sym}" ]] || return 0
+  local node_abs
+  node_abs="$(greadlink -f "${node_sym}")" @TRET
+  if h-firewall-allow-app-darwin --block --check "$0" "${node_sym}" "${node_abs}" &>/dev/null ; then
+    ecgray "$0: ${node_abs} is already blocked"
+    return 0
+  fi
+  if [[ "$1" == '--check' ]] ; then
+    ecerr "$0: ${node_abs} is not blocked; run \`$0' to block it (needs root)"
+    return 1
+  fi
+  h-firewall-allow-app-darwin --block "$0" "${node_sym}" "${node_abs}" @RET
+  h-firewall-allow-app-darwin --block --check "$0" "${node_sym}" "${node_abs}" | tail -n 1
 }
 
 function h-firewall-mosh-probe-darwin() {

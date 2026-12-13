@@ -8,6 +8,8 @@ function chronic-all {
     chronic-certs
 
     cleanup
+    #: Last: after a node upgrade it asks for the password.
+    firewall-block-node-darwin
 }
 
 function chronic-certs {
