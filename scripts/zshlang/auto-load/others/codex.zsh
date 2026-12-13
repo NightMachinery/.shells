@@ -113,6 +113,13 @@ function codex {
     agent_launch_sync_p=n h-agent-launch codex codex "$@"
 }
 
+#: codex-<alias> and codex-auto, one per Codex account signed in on this
+#: machine: agent-desk writes and rewrites the file (see its docs, "Running
+#: Codex on an account"). Loading it forks nothing and prints nothing.
+if [[ -r "${AGENT_DESK_HOME:-${HOME}/.agents/desk}/shell/codex-accounts.zsh" ]] ; then
+    source "${AGENT_DESK_HOME:-${HOME}/.agents/desk}/shell/codex-accounts.zsh"
+fi
+
 function codex-config-sync {
     : "[--check] merges the tracked Codex settings into ~/.codex/config.toml"
     #: Codex rewrites config.toml with machine state (trusted projects,
