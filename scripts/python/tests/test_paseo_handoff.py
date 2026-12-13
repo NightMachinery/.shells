@@ -553,7 +553,7 @@ class HandoffTests(unittest.TestCase):
         special = self.directory / "profile $(printf sentinel)"
         special.mkdir()
         plan["provider_home"] = str(special)
-        alias = "handoff-claude-" + h.hashlib.sha256(str(special).encode()).hexdigest()[:12]
+        alias = "claude-profile-printf-sentinel"
         with patch.object(h, "command") as command, \
                 patch.object(h, "json_command", return_value=self.diagnostic(alias, special)):
             self.assertEqual(h.provider_preflight(plan), alias)
@@ -579,10 +579,27 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(h.HandoffError, "differs"):
                 h.provider_preflight(plan)
 
-    def test_codex_always_has_home_alias(self):
+    def test_provider_names_are_readable_and_reuse_existing_entries(self):
+        with patch.object(h.Path, "home", return_value=self.directory):
+            default_codex = str(self.directory / ".codex")
+            self.assertEqual(h.provider_name("codex", default_codex, str(self.daemon_home)), "codex")
+            work = str(self.directory / ".claude-work")
+            self.assertEqual(h.provider_name("claude", work, str(self.daemon_home)), "claude-work")
+            self.assertEqual(h.provider_name("codex", str(self.directory / "acct" / "cis")), "codex-cis")
+            # A hand-made entry for the same home is reused, whatever its name.
+            (self.daemon_home / "config.json").write_text(json.dumps({"agents": {"providers": {
+                "work": {"extends": "claude", "env": {"CLAUDE_CONFIG_DIR": work}},
+                "codex-cis": {"extends": "codex", "env": {"CODEX_HOME": "/elsewhere"}}}}}))
+            self.assertEqual(h.provider_name("claude", work, str(self.daemon_home)), "work")
+            # A taken name that points elsewhere gets a short hash.
+            cis = str(self.directory / "acct" / "cis")
+            name = h.provider_name("codex", cis, str(self.daemon_home))
+            self.assertRegex(name, r"^codex-cis-[0-9a-f]{6}$")
+
+    def test_codex_non_default_home_gets_named_alias(self):
         plan = self.make_plan()
         plan["agent"] = "codex"
-        alias = "handoff-codex-" + h.hashlib.sha256(str(self.home).encode()).hexdigest()[:12]
+        alias = "codex-profile"
         with patch.object(h, "command") as command, patch.object(h, "json_command", return_value={
                 "provider": alias, "diagnostic": "Codex\n  Models: 8\n  Status: Ready"}):
             self.assertEqual(h.provider_preflight(plan), alias)
@@ -940,7 +957,7 @@ class HandoffTests(unittest.TestCase):
         self.target = self.directory / "personal"
         (self.target / "projects").mkdir(parents=True)
         self.args.target_home = str(self.target)
-        self.alias = "handoff-claude-" + h.hashlib.sha256(str(self.target).encode()).hexdigest()[:12]
+        self.alias = "claude-personal"
         self.destination = self.target / "projects" / "project" / (SOURCE_ID + ".jsonl")
         self.destination_side = self.destination.parent / SOURCE_ID
         self.write_transcript(attachment("claude-opus-5-5[1m]"), reply("claude-opus-5-5", "xhigh"))

@@ -300,15 +300,58 @@ def default_claude_home():
     return str((Path.home() / ".claude").resolve())
 
 
-def provider_name(agent, home):
+def default_codex_home():
+    return str((Path.home() / ".codex").resolve())
+
+
+HOME_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
+
+
+def configured_providers(paseo_home):
+    """Return the provider entries in a daemon's config.json, or {} if unreadable."""
+    if not paseo_home:
+        return {}
+    try:
+        snapshot = config_snapshot(Path(paseo_home) / "config.json")
+        config = json.loads(snapshot[1].decode("utf-8-sig")) if snapshot is not None else {}
+        providers = config.get("agents", {}).get("providers", {})
+    except (HandoffError, ValueError, UnicodeError, AttributeError):
+        return {}
+    return providers if isinstance(providers, dict) else {}
+
+
+def provider_alias(agent, home):
+    """The provider entry 2paseo adds for a config home that has none."""
+    return {"extends": agent, "label": agent.capitalize() + " (" + Path(home).name.lstrip(".") + ")",
+            "env": {HOME_ENV[agent]: home}}
+
+
+def provider_name(agent, home, paseo_home=None):
     """Name the Paseo provider entry for a config home.
 
-    The daemon's default Claude config uses the built-in entry; every other
-    home gets an alias named after it.
+    The default home (~/.claude, ~/.codex) uses the built-in entry. Any other
+    home reuses an entry already configured for it, whatever its name, so a
+    hand-made `claude-work` serves imports too. Failing that, a new entry is
+    named after the home's folder (~/.claude-work -> claude-work, ~/acct/cis
+    -> codex-cis), with a short hash only when that name is taken by a
+    different entry. Hash-only ids (handoff-<agent>-<hash>) were unreadable
+    and duplicated the built-in Codex provider.
     """
-    if agent == "claude" and home == default_claude_home():
+    if home == (default_claude_home() if agent == "claude" else default_codex_home()):
         return agent
-    return "handoff-" + agent + "-" + hashlib.sha256(home.encode()).hexdigest()[:12]
+    providers = configured_providers(paseo_home)
+    alias = provider_alias(agent, home)
+    same = lambda entry: (isinstance(entry, dict) and entry.get("extends") == agent
+                          and entry.get("env", {}).get(HOME_ENV[agent]) == home
+                          and entry.get("enabled", True) is not False)
+    for key in sorted(providers):
+        if same(providers[key]):
+            return key
+    slug = re.sub(r"[^a-z0-9]+", "-", Path(home).name.lower()).strip("-")
+    name = slug if slug.startswith(agent + "-") else agent + "-" + (slug or "home")
+    if name in providers or name in HOME_ENV:
+        name += "-" + hashlib.sha256(home.encode()).hexdigest()[:6]
+    return name
 
 
 def import_home(plan):
@@ -674,7 +717,7 @@ def validate_plan(plan):
         except KeyError as exc:
             raise HandoffError("Invalid saved target account") from exc
         if (layout != (plan["target_home"], plan.get("target_transcript"))
-                or plan.get("target_provider") != provider_name("claude", plan["target_home"])):
+                or plan.get("target_provider") != provider_name("claude", plan["target_home"], plan.get("paseo_home"))):
             raise HandoffError("Target account paths changed since preparation")
     try:
         source, caller = Process(**plan["source"]), Process(**plan["caller"])
@@ -783,11 +826,9 @@ def provider_preflight(plan):
     # With --to, the provider is the target account's; otherwise the source's own.
     config_dir = import_home(plan)
     command([paseo, "daemon", "start", "--home", home, "--timeout", "45", "--json"], timeout=60)
-    provider = provider_name(agent, config_dir)
+    provider = provider_name(agent, config_dir, home)
     if provider != agent:
-        alias = {"extends": agent, "label": "Imported " + agent.capitalize() + " profile",
-                 "env": {"CLAUDE_CONFIG_DIR" if agent == "claude" else "CODEX_HOME": config_dir}}
-        merge_provider_alias(home, provider, alias)
+        merge_provider_alias(home, provider, provider_alias(agent, config_dir))
         command([paseo, "daemon", "reload", "--home", home, "--json"])
     value = json_command([paseo, "provider", "diagnostic", provider, "--home", home, "--json"])
     diagnostic = value.get("diagnostic")

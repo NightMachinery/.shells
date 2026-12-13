@@ -303,9 +303,13 @@ name from the same working directory.
 
 `prepare` refuses, before anything is stopped, when either destination path
 already exists, or when the target has no usable provider entry. It resolves
-the target's provider exactly as it would for a source home: the daemon's
-default Claude config (`~/.claude`) gets the built-in `claude` entry, and any
-other directory gets or reuses its `handoff-claude-<hash>` alias. The provider
+the target's provider exactly as it would for a source home. The default
+homes (`~/.claude`, `~/.codex`) use the built-in `claude` and `codex` entries.
+Any other directory reuses the entry already configured for it, whatever its
+name (a hand-made `claude-work` counts), or gets a new one named after its
+folder: `~/.claude-work` becomes `claude-work`, with a short hash suffix only
+when that name already points elsewhere. Older versions made hash-only
+`handoff-<agent>-<hash>` ids, including a duplicate of the built-in Codex. The provider
 diagnostic must report the target as the entry's config directory. The worker
 repeats both checks before it stops the source, since either can change in
 between.

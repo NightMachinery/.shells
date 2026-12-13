@@ -35,7 +35,7 @@ Paseo stores each agent at `<paseo home>/agents/<dir>/<agent id>.json`
 (`h-paseo-agent-record`). `h-paseo-native-rows` reads its `provider`, `cwd` and
 session ids:
 
-- The provider may be an alias such as `handoff-claude-<hash>`. It is followed
+- The provider may be an alias such as `claude-work`. It is followed
   through `agents.providers` in `<paseo home>/config.json` along `extends` until
   it reaches `claude` or `codex`; the first `CLAUDE_CONFIG_DIR` or `CODEX_HOME`
   met on the way is the native home. This mirrors `internal/paseo/provider.go`
