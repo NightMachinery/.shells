@@ -629,7 +629,7 @@ function h-daily-sync-config {
         || export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
     typeset -gi daily_sync_min_age_hours="${daily_sync_min_age_hours:-7}"
     ensure-array daily_sync_peers daily_sync_notes daily_sync_private_code daily_sync_public daily_sync_public_notes \
-        daily_sync_server_notes daily_sync_server_no_mirror daily_sync_extra_push
+        daily_sync_server_notes daily_sync_server_skip daily_sync_extra_push
 }
 
 function h-daily-sync-run-dir {
@@ -826,8 +826,8 @@ function h-daily-sync-up-p {
 
 function h-daily-sync-mirrors {
     : "Sets reply to the private repositories the server only receives by push."
-    reply=( ${${(@)daily_sync_notes:|daily_sync_server_notes}:|daily_sync_server_no_mirror}
-            ${(@)daily_sync_private_code:|daily_sync_server_no_mirror} )
+    reply=( ${${(@)daily_sync_notes:|daily_sync_server_notes}:|daily_sync_server_skip}
+            ${(@)daily_sync_private_code:|daily_sync_server_skip} )
 }
 
 function h-daily-sync-public-repo-p {
@@ -845,7 +845,7 @@ function h-daily-sync-plan {
     local -a repos extra
     if [[ "${machine}" == "${daily_sync_server:-}" ]] ; then
         h-daily-sync-mirrors
-        repos=( ${daily_sync_server_notes} ${daily_sync_public} )
+        repos=( ${daily_sync_server_notes} ${(@)daily_sync_public:|daily_sync_server_skip} )
         [[ "${op}" == st ]] && repos+=( ${reply} )
     else
         repos=( ${daily_sync_notes} ${daily_sync_private_code} ${daily_sync_public} )

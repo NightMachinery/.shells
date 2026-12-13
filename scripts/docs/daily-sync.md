@@ -312,8 +312,8 @@ relative to `~`; `NIGHTDIR` is the vcsh repository rooted at `~`.
   that need approval with `--approve-edits`. The repository at
   `nightNotesPublic` is recognised automatically.
 - `daily_sync_server_notes`: the notes the server has real clones of.
-- `daily_sync_server_no_mirror`: private repositories that never go to the
-  server.
+- `daily_sync_server_skip`: repositories that never go to the server, private
+  (no mirror) or public (no read-only clone).
 - `daily_sync_extra_push`: entries `repo remote[:branch] [machine]`, a second
   remote to push to, from one machine only when one is named.
 - `daily_sync_metadata`: repositories the updater runs over (default: the
