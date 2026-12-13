@@ -27,7 +27,7 @@
 ##
 #: The agents =agent-quotas agent-status= knows. A call naming any other goes
 #: the old way, which reports it as an error section.
-typeset -ga agent_status_known_agents=( claude codex agy )
+typeset -ga agent_status_known_agents=( claude codex agy opencode )
 #: Colour of the combined report: =auto= means "colour iff our own stdout is a
 #: terminal". An enum rather than a switch, because "decide for me" is a third
 #: state that a boolean cannot carry, and it is the default.
@@ -106,7 +106,8 @@ function h-agent-status-one {
 function agent-status {
     #: Collect concurrently in the garden; format beside the user's terminal.
     #: Usage: agent-status [--json] [--bars|--radial|--style STYLE] [AGENT...]
-    #: AGENTs (claude, codex, agy) override [agfi:agent_status_agents]. =--json=
+    #: AGENTs (claude, codex, agy, opencode: Alibaba's Token Plan and
+    #: OpenRouter) override [agfi:agent_status_agents]. =--json=
     #: prints the same accounts as one JSON document instead, for programs such
     #: as the agent-status web panel; see =docs/agent-usage-armed.md=. =--bars=
     #: and =--radial= override [agfi:agent_status_style].
@@ -133,7 +134,7 @@ function agent-status {
         agents=("${agent_status_agents[@]}")
     fi
     if (( ${#agents} == 0 )) ; then
-        agents=( claude codex )
+        agents=( claude codex agy opencode )
     fi
     #: The agent-quotas daemon already holds every account's reading, so with
     #: it up there is nothing to fan out: one call renders the same document
@@ -144,7 +145,9 @@ function agent-status {
             command agent-quotas agent-status --json "${agents[@]}"
             return $?
         fi
-        local -a cmd=( command agent-quotas agent-status --columns "${columns}" --color "${color}"
+        #: The height lets the radial report drop its blank lines when it
+        #: would not otherwise leave a line for the next prompt.
+        local -a cmd=( command agent-quotas agent-status --columns "${columns}" --rows "${LINES:-0}" --color "${color}"
             --absolute "${agent_status_absolute_p:-auto}" --style "${style}" )
         #: Radial dials may be kitty images, which go straight to the
         #: terminal: the pager would count an image's encoded bytes as rows,
@@ -156,6 +159,10 @@ function agent-status {
         fi
         "${cmd[@]}" --graphics no "${agents[@]}" | pager-if-overflow-streaming
         return $?
+    fi
+    #: The fan-out has no OpenCode reader: leave it out unless asked for.
+    if (( ! $# )) ; then
+        agents=( ${agents:#opencode} )
     fi
     local render="${NIGHTDIR:-${HOME}/scripts}/python/agent_status_render.py"
     if [[ "${format}" == json ]] ; then

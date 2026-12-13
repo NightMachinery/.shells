@@ -352,8 +352,12 @@ heading and rule, in one of two styles (`agent_status_style`, or `--radial` and
   Logins of one workspace are named by handle, the workspace once beneath. In
   kitty or Ghostty the rings are images (kitty's graphics protocol, through
   Unicode placeholders); inside tmux that needs `set -g allow-passthrough on`.
-  Elsewhere, or with `agent_status_graphics=no`, they are drawn in Braille. This
-  style needs the agent-quotas daemon; the fan-out below draws bars.
+  Elsewhere, or with `agent_status_graphics=no`, they are drawn in Braille. Each
+  provider's section is only as wide as its dials, so sections sit side by side
+  in rows as wide as the terminal, with one blank line between rows and none at
+  the end. When that would not leave a line for the next prompt (`$LINES`, or
+  `agent_status_rows`), the blank lines go too. This style needs the
+  agent-quotas daemon; the fan-out below draws bars.
 - **bars**: account headers align name, status, plan, provenance and email;
   quota rows share the same short windows, usage bars and two-unit relative
   resets as `agy-status`, each bar ticked (`│`) at how much of its window has
@@ -363,13 +367,18 @@ heading and rule, in one of two styles (`agent_status_style`, or `--radial` and
 
 `agent_status_columns=80` fixes the width.
 
-The default providers remain Claude Code and Codex. To include Antigravity:
+The default providers are Claude Code, Codex, Antigravity and OpenCode, whose
+seats are Alibaba's Token Plan and OpenRouter: each seat OpenCode is signed in
+to on this machine. To choose others, or their order:
 
 ```zsh
-agent_status_agents=(claude codex agy)
+agent_status_agents=(claude codex)
 agent-status
-agent-status claude codex agy      # the same, for one call
+agent-status claude codex          # the same, for one call
 ```
+
+The fan-out (no daemon) has no OpenCode reader, so it leaves `opencode` out of
+the default list.
 
 The array, or the arguments, also set section order.
 
