@@ -516,21 +516,61 @@ function nightsh-load-zshrc() {
     # --height='${FZF_TMUX_HEIGHT:=75%}'
     # --sync # did not solve the weird fzf bug
   )
+  function fztab-query-to-word {
+    #: fzf-tab inserts the query fzf prints (with =compadd -Q=) when nothing is
+    #: selected: print-query (Alt-Enter), or Enter with no match. That query is
+    #: in fzf syntax (=fz-createquery= turned the typed =fo\ = into =fo\\ =), so
+    #: inserting it verbatim turned =fo\ = into =fo\\=. Map it back to shell text.
+    local q="$1" q_generated="$2" q_typed="$3"
+    if [[ "$q" == "$q_generated" ]] ; then
+      #: Query not edited in fzf: give back exactly what was typed.
+      print -r -- "$q_typed"
+      return 0
+    fi
+
+    #: Edited: decode fzf's syntax. Only =\ = is an escape (a literal space);
+    #: unescaped spaces separate terms. The candidates fzf-tab shows are
+    #: shell-quoted, so each decoded term is already shell text.
+    local sep=$'\x1f' term
+    local -a terms=() words=()
+    terms=(${(s: :)${q//\\ /${sep}}})
+    for term in "${terms[@]}" ; do
+      term="${term//${sep}/ }"
+      if ! fzf-exact-p ; then
+        term="${term#\'}" #: the exact-match marker =fz-createquery= adds
+      fi
+      words+="$term"
+    done
+    print -r -- "${(j: :)words}"
+  }
   function fztab {
     ##
-    local query opts=()
+    local arg query='' query_typed='' print_query_p=''
+    local -a opts=()
     for arg in "$@" ; do
         if [[ "$arg" =~ '^(?:--query|-q)=(.*)' ]] ; then
-          query="${match[1]}"
-          query="$(fz-createquery "$query")" @TRET
+          query_typed="${match[1]}"
+          query="$(fz-createquery "$query_typed")" @TRET
 
           opts+="--query=${query}"
         else
+          [[ "$arg" == --print-query ]] && print_query_p=y
           opts+="$arg"
         fi
     done
 
-    command fzf "${opts[@]}" "$FZTAB_OPTS[@]"
+    if [[ -z "$print_query_p" ]] ; then
+      command fzf "${opts[@]}" "$FZTAB_OPTS[@]"
+      return $?
+    fi
+
+    #: Line 1 of the output is the query; translate it back to shell text.
+    local out ret=0
+    out="$(command fzf "${opts[@]}" "$FZTAB_OPTS[@]")" || ret=$?
+    local -a out_lines=("${(@f)out}")
+    out_lines[1]="$(fztab-query-to-word "${out_lines[1]}" "$query" "$query_typed")"
+    print -rl -- "${out_lines[@]}"
+    return $ret
 
     # fnswap isI true ugfz "$@" "$FZTAB_OPTS[@]" ""
     ##
