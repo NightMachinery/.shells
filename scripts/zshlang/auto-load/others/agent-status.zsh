@@ -144,14 +144,17 @@ function agent-status {
             command agent-quotas agent-status --json "${agents[@]}"
             return $?
         fi
-        #: The images (kitty graphics) need our stdout to be the terminal;
-        #: agent-quotas's own is the pager's pipe, so we say so.
-        local graphics=no
-        [[ -t 1 ]] && graphics=yes
-        command agent-quotas agent-status --columns "${columns}" --color "${color}" \
-            --absolute "${agent_status_absolute_p:-auto}" --style "${style}" \
-            --graphics "${agent_status_graphics:-${graphics}}" "${agents[@]}" |
-            pager-if-overflow-streaming
+        local -a cmd=( command agent-quotas agent-status --columns "${columns}" --color "${color}"
+            --absolute "${agent_status_absolute_p:-auto}" --style "${style}" )
+        #: Radial dials may be kitty images, which go straight to the
+        #: terminal: the pager would count an image's encoded bytes as rows,
+        #: page a short report, and show the codes as text. The radial view
+        #: is a few lines a provider, so it needs no pager.
+        if [[ "${style}" == radial && -t 1 && "${agent_status_graphics:-yes}" != no ]] ; then
+            "${cmd[@]}" --graphics auto "${agents[@]}"
+            return $?
+        fi
+        "${cmd[@]}" --graphics no "${agents[@]}" | pager-if-overflow-streaming
         return $?
     fi
     local render="${NIGHTDIR:-${HOME}/scripts}/python/agent_status_render.py"
