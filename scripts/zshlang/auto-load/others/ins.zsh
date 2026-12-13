@@ -94,6 +94,70 @@ Print the moment <days> days ago (UTC, RFC 3339), or nothing under deusvult."
     fi
 }
 
+function install-keep-newer-p {
+    : "usage: install-keep-newer-p <installed-version> <candidate-version>
+Succeed when the installed version is strictly newer than the candidate, so
+the installer should keep it. install_downgrade_p=y turns this off."
+    #: The cooldown only holds back new releases; it must never roll back one
+    #: already installed (by hand, by deus, or by a tool's own updater). Every
+    #: installer that picks a version by cooldown or pin asks this first.
+    #: Compares with is-at-least: dotted numbers, `-alpha.N' sorts after its
+    #: base. See docs/install-cooldown.md.
+    local installed="${1}" candidate="${2}"
+    if bool "${install_downgrade_p:-n}" ; then
+        return 1
+    fi
+    [[ -n "${installed}" && -n "${candidate}" && "${installed}" != "${candidate}" ]] &&
+        is-at-least "${candidate}" "${installed}"
+}
+
+function pip-install-cooldown {
+    : "usage: pip-install-cooldown <days> <pip-install-arg>...
+pip-install, taking only releases at least <days> days old. Under deus, the latest."
+    #: Plain pip has no --exclude-newer, so without uv this skips rather than
+    #: take an unvetted release. uv keeps an installed version that is newer
+    #: than the cutoff instead of downgrading it (checked 2026-12-13).
+    local days="${1}"
+    shift
+    local cutoff
+    cutoff="$(install-cooldown-cutoff "${days}")" @RET
+    local opts=()
+    if [[ -n "${cutoff}" ]] ; then
+        if ! isdefined-cmd uv ; then
+            ecgray "$0: skipped ${*}; plain pip cannot apply the ${days}-day cooldown (deus to force)"
+            return 0
+        fi
+        opts=(--exclude-newer "${cutoff}")
+    fi
+    reval-ecgray pip-install "${opts[@]}" "$@"
+}
+
+function pip-pins-needed {
+    : "usage: pip-pins-needed <name>==<version>...
+Print, one per line, the pins whose package is missing or older than the pin."
+    #: A pin is the oldest version we accept, not a ceiling: a package
+    #: already at or above its pin is left alone (install-keep-newer-p).
+    local installed_json
+    installed_json="$(uv-pip list --format json 2>/dev/null)" || installed_json='[]'
+    local pin name want have
+    for pin in "$@" ; do
+        if [[ "${pin}" != *'=='* ]] ; then
+            ecerr "$0: not an exact pin: ${pin}"
+            return 2
+        fi
+        name="${pin%%==*}"
+        name="${name%%\[*}"
+        want="${pin#*==}"
+        have="$(print -r -- "${installed_json}" | command jq -r --arg n "${name}" '
+            def norm: ascii_downcase | gsub("[-_.]+"; "-");
+            [ .[] | select((.name | norm) == ($n | norm)) | .version ][0] // ""')" || have=''
+        if [[ "${have}" == "${want}" ]] || install-keep-newer-p "${have}" "${want}" ; then
+            continue
+        fi
+        print -r -- "${pin}"
+    done
+}
+
 function uv-tool-install {
     #: Install a Python CLI into its own venv. A uv-managed interpreter, never
     #: the conda env, so removing or rebuilding that env cannot break a tool.

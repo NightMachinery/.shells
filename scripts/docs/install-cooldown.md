@@ -14,6 +14,22 @@ same way:
 
 Each caller keeps its length in one variable, overridable from the environment.
 
+## The cooldown never downgrades
+
+The cooldown holds back *new* releases. It must not roll back a newer version
+that is already installed, whether you installed it by hand, under `deus`, or
+Paseo or the tool's own updater did. Every installer that picks a version by
+cooldown or by pin first asks [agfi:install-keep-newer-p] `<installed>
+<candidate>`, which succeeds when the installed version is strictly newer
+(compared with zsh's `is-at-least`), and then keeps it. To roll back a broken
+release on purpose, set `install_downgrade_p=y`:
+
+    install_downgrade_p=y codex-install
+
+uv already behaves this way: `uv pip install --upgrade --exclude-newer` and
+`uv tool upgrade` under `UV_EXCLUDE_NEWER` keep an installed version newer than
+the cutoff (checked 2026-12-13), so the uv paths need no extra check.
+
 ## `deus` overrides it
 
 `deus <command>` sets `deusvult=y` (see `zshlang/basic/auto-load/memoi.zsh`),
@@ -39,10 +55,13 @@ Its cooldown is `chronic_update_cooldown_days` (default 7):
   (`exclude-newer-span = "P7D"`), so a later manual `uv tool upgrade` keeps
   the same cooldown. Under `deus` it passes the current time instead, which
   lifts a stored span.
-- pip packages and yt-dlp: `--exclude-newer <cutoff>` through
-  [agfi:pip-install], which runs `uv pip`. On a host without uv, pip-install
-  falls back to pip, which has no such option, and gets no cooldown.
-- yt-dlp outside chronic-update: see the next section.
+- pip packages: exact pins, treated as floors. [agfi:pip-pins-needed] drops
+  every pin whose package is already at or above it, and the rest go through
+  [agfi:pip-install-cooldown], which passes `--exclude-newer <cutoff>` to
+  [agfi:pip-install] (`uv pip`). Plain pip has no such option, so on a host
+  without uv it skips instead of installing without a cooldown.
+- yt-dlp: [agfi:yt-dlp-update] with chronic-update's cooldown; see the next
+  section.
 - brew has no cooldown; `brew update` only refreshes formula metadata, but
   servers also run `brew upgrade`.
 
@@ -51,8 +70,8 @@ Its cooldown is `chronic_update_cooldown_days` (default 7):
 The [agfi:youtube-dl] function updates yt-dlp each time it runs, through
 [agfi:yt-dlp-update] (`youtube_dl_autoupdate_p=n` turns that off). It takes
 the newest release at least `yt_dlp_update_cooldown_days` (default 7) days
-old, with `--exclude-newer` through pip-install, as chronic-update does. On a
-host without uv it skips the update instead of taking the latest. `deus
+old, through [agfi:pip-install-cooldown], as chronic-update does. On a host
+without uv it skips the update instead of taking the latest. `deus
 youtube-dl ...` or `deus yt-dlp-update` takes the latest.
 
 ## codex-install: three days, from GitHub
@@ -72,7 +91,8 @@ So is an archive with absolute or `..` paths, or without the known layout
 It unpacks into `~/.codex/packages/standalone/releases/<version>-<target>`,
 points `current` there, links `~/.local/bin/codex` (and
 `codex-code-mode-host` on macOS) through it, and takes install.sh's lock while
-it does. It does nothing when that version is already selected.
+it does. It does nothing when that version is already selected, and keeps a
+newer installed version (see "The cooldown never downgrades").
 `codex_install_dry_run_p=y` stops after the checksum and layout checks.
 
 Two differences from install.sh: it does not prune old releases (about 300M

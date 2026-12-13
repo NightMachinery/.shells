@@ -220,7 +220,8 @@ Install the newest openai/codex release at least codex_install_cooldown_days (3)
     #:
     #: Only stable `rust-v*' releases published at least
     #: codex_install_cooldown_days ago are candidates; `deus codex-install'
-    #: takes the latest stable one. See docs/install-cooldown.md. The archive
+    #: takes the latest stable one. A newer installed version is kept, never
+    #: downgraded (install-keep-newer-p). See docs/install-cooldown.md. The archive
     #: must match its line in the release's codex-package_SHA256SUMS, whose
     #: own digest must match GitHub's asset digest; without that file, the
     #: archive's GitHub asset digest is used, and with neither it refuses.
@@ -254,6 +255,10 @@ Install the newest openai/codex release at least codex_install_cooldown_days (3)
     local installed=''
     installed="$(h-codex-binary-version "${current_link}/bin/codex")" || installed=''
     ecgray "$0: candidate ${version} (published ${published}, cutoff ${cutoff:-none: deus}); installed ${installed:-none}"
+    if install-keep-newer-p "${installed}" "${version}" ; then
+        ecgray "$0: keeping ${installed}, newer than ${version} (install_downgrade_p=y to downgrade)"
+        return 0
+    fi
     if [[ "${installed}" == "${version}" ]] &&
         [[ "${current_link:A}" == "${release_dir:A}" ]] &&
         h-codex-release-dir-ok "${release_dir}" "${version}" "${target}" ; then

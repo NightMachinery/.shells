@@ -37,18 +37,12 @@ Update codex, uv tools, pip packages, yt-dlp, tldr and brew, at most weekly."
         fi
     fi
 
-    local cutoff span
-    cutoff="$(install-cooldown-cutoff "${cooldown_days}")" @RET
+    local span
     span="$(install-cooldown-cutoff --span "${cooldown_days}")" @RET
     if [[ -z "${span}" ]] ; then
         #: deus: the latest. uv stores the cooldown in each tool's receipt and
         #: reuses it, so lift it explicitly rather than leave it unset.
         span="$(deusvult='' install-cooldown-cutoff 0)" @RET
-    fi
-    local uv_pip_opts=()
-    if [[ -n "${cutoff}" ]] && isdefined-cmd uv ; then
-        #: pip-install goes through `uv pip'; plain pip has no such option.
-        uv_pip_opts=(--exclude-newer "${cutoff}")
     fi
 
     codex-install
@@ -59,12 +53,16 @@ Update codex, uv tools, pip packages, yt-dlp, tldr and brew, at most weekly."
     #: Pinned, so this step never installs a release nobody chose. These are
     #: the versions mb2 had on 2026-12-06. To bump one, check its changelog,
     #: run `pi <pkg>==<version>', test, and edit the pin here.
+    #: A pin is a floor: a package already at or above it is left alone.
     local pip_pins=( tzdata==2026.6 ytmusicapi==1.12.4 spotipy==2.26.0 )
-    pip-install "${uv_pip_opts[@]}" "${pip_pins[@]}"
+    pip_pins=( ${(f)"$(pip-pins-needed "${pip_pins[@]}")"} )
+    if (( ${#pip_pins} )) ; then
+        pip-install-cooldown "${cooldown_days}" "${pip_pins[@]}"
+    fi
 
-    #: yt-dlp-update with the cooldown. The `youtube-dl' function's per-use
-    #: update (youtube_dl_autoupdate_p) goes through the same cooldown.
-    reval-ecgray pip-install "${uv_pip_opts[@]}" "yt-dlp[default,curl-cffi]"
+    #: The same update the `youtube-dl' function runs on every use
+    #: (youtube_dl_autoupdate_p), with this function's cooldown.
+    yt_dlp_update_cooldown_days="${cooldown_days}" yt-dlp-update
 
     # $proxyenv yt-dlp --update-to nightly
 
