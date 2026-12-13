@@ -77,6 +77,32 @@ comp-set '=eval' ruu reval reval-to llm-run reval-to-llm reval-to-flash reval-to
 comp-set '=rsync' rsp rspb rspbm rspm rsp-safe rsp-safe2 rsp-dl rsp-mv
 compdef _directories tealy-mv-movies tealy-mv-audiobooks
 ##
+#: Video extensions mpv plays that `video_formats' leaves out. Completion only:
+#: `video_formats' also drives the suffix aliases, where `ts' would send every
+#: `./x.ts' (TypeScript) to mpv.
+typeset -ga mpv_completion_extra_formats=( m4v ts m2ts mts wmv ogv 3gp vob f4v divx )
+typeset -ga playlist_formats=( m3u m3u8 pls cue )
+
+function _media_files {
+    #: Files the players take: audio, video and playlists (any letter case),
+    #: plus directories to walk into. Images are left out: mpv shows them, but
+    #: offering them would bury the media in a folder of covers.
+    local -a exts=( ${audio_formats[@]} ${video_formats[@]} ${mpv_completion_extra_formats[@]} ${playlist_formats[@]} )
+    exts=( ${(u)exts} )
+    _files -g "*.(#i)(${(j.|.)exts})(-.)"
+}
+
+function _playlist_files {
+    _files -g "*.(#i)(${(j.|.)playlist_formats})(-.)"
+}
+
+#: `m' is an alias of `mpv-progress' and `pat' of `play-and-trash': zsh completes
+#: an alias in command position as its expansion, so the targets are listed.
+compdef _media_files mpv command-mpv mpv-progress mpv-noconfig mpv-tag mpv-notag mpvn mpv-noidle \
+    play-and-trash mpv-loadfile mpv-open \
+    hear hear-noipc hearinvisible heari hearinvisible-fast hear-loadfile hear-open hlo hear-loadfile-begin
+compdef _playlist_files hear-load-playlist
+##
 rexa "compdef _=ls" pbadd mv # mv had a bug I think?
 # rexa "compdef _=man" mn # @alt =eval
 ((${+commands[rclone]})) && silent rexa "compdef _=rclone" rcr
