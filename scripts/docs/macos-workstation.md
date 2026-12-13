@@ -292,6 +292,11 @@ password in diagnostics. Keep the service independent of shell initialization.
 
 The launcher sources `~/.startup..private..zsh` once, after the shared services.
 Keep only private services and settings there, such as proxy configurations.
+On each Mac it is a symlink into the private notes repository,
+`~/notes/private/configs/<host>/.startup..private..zsh` (mb2's host directory is
+`mb2.local/evar`), so editing either path changes what runs at login. It used to be a
+separate copy, and lines added to the notes copy silently never ran. Keep the target
+owner-only (mode 600, or 700 if executable): it can hold credentials.
 
 Paseo Desktop manages its bundled daemon by default. For a standalone daemon,
 first install a CLI version matching Desktop into an independent npm prefix:
