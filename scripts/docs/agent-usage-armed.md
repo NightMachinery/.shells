@@ -341,12 +341,27 @@ presets over `agent_usage_continue_via`, with `acat`, `acak`, `acap` and
 ## All three reports at once
 
 `agent-status` (alias `agst`) displays each selected provider under a compact
-heading and rule. Account headers align name, status, plan, provenance and email;
-quota rows share the same short windows, usage bars and two-unit relative resets
-as `agy-status`. Long labels are clipped to fit the terminal. At 80 columns the
-rows use relative times; wider terminals add dim local reset timestamps.
-`agent_status_columns=80` fixes the width, and `agent_status_absolute_p=n`
-hides the optional timestamps.
+heading and rule, in one of two styles (`agent_status_style`, or `--radial` and
+`--bars` for one call):
+
+- **radial**, the default: a dial per account, as on the agent-status web panel.
+  The outer ring is the weekly window, the inner one the 5h window, the figure
+  the fuller of the two, and a tick on each ring marks how much of that window
+  has passed: an arc past its tick is spending faster than the window allows.
+  Under each dial: the account, then the fullest window and when it resets.
+  Logins of one workspace are named by handle, the workspace once beneath. In
+  kitty or Ghostty the rings are images (kitty's graphics protocol, through
+  Unicode placeholders); inside tmux that needs `set -g allow-passthrough on`.
+  Elsewhere, or with `agent_status_graphics=no`, they are drawn in Braille. This
+  style needs the agent-quotas daemon; the fan-out below draws bars.
+- **bars**: account headers align name, status, plan, provenance and email;
+  quota rows share the same short windows, usage bars and two-unit relative
+  resets as `agy-status`, each bar ticked (`│`) at how much of its window has
+  passed. Long labels are clipped to fit the terminal. At 80 columns the rows
+  use relative times; wider terminals add dim local reset timestamps.
+  `agent_status_absolute_p=n` hides the optional timestamps.
+
+`agent_status_columns=80` fixes the width.
 
 The default providers remain Claude Code and Codex. To include Antigravity:
 

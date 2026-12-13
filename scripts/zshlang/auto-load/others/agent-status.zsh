@@ -35,6 +35,10 @@ typeset -g agent_status_color="${agent_status_color:-auto}"
 #: The agents to report on, overriding the default list in
 #: [agfi:agent-status]. Also the order the sections come out in.
 typeset -ga agent_status_agents
+#: How the report draws accounts: =radial= (a dial per account, as on the
+#: web panel; kitty images where the terminal shows them, Braille otherwise)
+#: or =bars= (a line per window, ticked at how much of it has passed).
+typeset -g agent_status_style="${agent_status_style:-radial}"
 ##
 function h-color-mode-p {
     #: Whether an =auto|always|never= colour knob means "colour", with =auto=
@@ -101,16 +105,22 @@ function h-agent-status-one {
 
 function agent-status {
     #: Collect concurrently in the garden; format beside the user's terminal.
-    #: Usage: agent-status [--json] [AGENT...]
+    #: Usage: agent-status [--json] [--bars|--radial|--style STYLE] [AGENT...]
     #: AGENTs (claude, codex, agy) override [agfi:agent_status_agents]. =--json=
     #: prints the same accounts as one JSON document instead, for programs such
-    #: as the agent-status web panel; see =docs/agent-usage-armed.md=.
+    #: as the agent-status web panel; see =docs/agent-usage-armed.md=. =--bars=
+    #: and =--radial= override [agfi:agent_status_style].
     bella_zsh_disable1
-    local format=text
-    if [[ "${1}" == --json ]] ; then
-        format=json
+    local format=text style="${agent_status_style:-radial}"
+    while (( $# )) ; do
+        case "${1}" in
+            --json) format=json ;;
+            --bars|--radial) style="${1#--}" ;;
+            --style) style="${2}" ; shift ;;
+            *) break ;;
+        esac
         shift
-    fi
+    done
     local color=never columns="${agent_status_columns:-${COLUMNS:-80}}"
     [[ "${columns}" == <1-> ]] || columns=80
     if [[ -t 1 && ! -v NO_COLOR ]] && h-color-mode-p "${agent_status_color:-auto}" ; then
@@ -134,8 +144,13 @@ function agent-status {
             command agent-quotas agent-status --json "${agents[@]}"
             return $?
         fi
+        #: The images (kitty graphics) need our stdout to be the terminal;
+        #: agent-quotas's own is the pager's pipe, so we say so.
+        local graphics=no
+        [[ -t 1 ]] && graphics=yes
         command agent-quotas agent-status --columns "${columns}" --color "${color}" \
-            --absolute "${agent_status_absolute_p:-auto}" "${agents[@]}" |
+            --absolute "${agent_status_absolute_p:-auto}" --style "${style}" \
+            --graphics "${agent_status_graphics:-${graphics}}" "${agents[@]}" |
             pager-if-overflow-streaming
         return $?
     fi
