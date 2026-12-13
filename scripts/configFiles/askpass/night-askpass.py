@@ -1,6 +1,6 @@
 #!/Library/Developer/CommandLineTools/usr/bin/python3 -I -S
 """SUDO_ASKPASS helper: Touch ID if set up, else a password dialog (pinentry-mac, else osascript), showing the sudo command."""
-#: Installed root-owned as /usr/local/libexec/claude-askpass. It receives the
+#: Installed root-owned as /usr/local/libexec/night-askpass. It receives the
 #: sudo password, so it must not run anything a user-level process can swap:
 #: the interpreter is the root-owned Command Line Tools python (not
 #: /usr/bin/python3, an xcrun shim that honours DEVELOPER_DIR) in isolated mode without site packages
@@ -14,11 +14,11 @@ import os, subprocess, sys, unicodedata, urllib.parse
 #: dialog run by the system osascript, never to the Homebrew one.
 PINENTRY = "/usr/local/libexec/pinentry-mac.app/Contents/MacOS/pinentry-mac"
 #: Tried first when installed: Touch ID, with the command in the sheet, then
-#: the password from the keychain (swift/claude_askpass_touchid.swift). We
+#: the password from the keychain (swift/night_askpass_touchid.swift). We
 #: exec into it rather than run it, so its parent is sudo and no process of
 #: ours holds its output; it checks both. It execs back into this script
 #: with --no-touchid when it cannot be used.
-TOUCHID = "/usr/local/libexec/claude-askpass-touchid"
+TOUCHID = "/usr/local/libexec/night-askpass-touchid"
 OSASCRIPT = "/usr/bin/osascript"
 PS = "/bin/ps"
 

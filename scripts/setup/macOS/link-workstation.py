@@ -17,8 +17,9 @@ def plan(home, night, system=False):
             pairs.append((Path('/usr/local/bin') / n, night / 'zshlang/wrappers/brishz' / n))
         pairs += [(Path('/usr/local/bin/zsh'), Path('/opt/homebrew/bin/zsh')),
                   # The shared ~/.gnupg/gpg-agent.conf names this path.
-                  (Path('/usr/local/bin/pinentry-mac'), Path('/opt/homebrew/bin/pinentry-mac')),
-                  (Path('/usr/local/libexec/claude-askpass'), night / 'configFiles/claude-code/askpass.py')]
+                  (Path('/usr/local/bin/pinentry-mac'), Path('/opt/homebrew/bin/pinentry-mac'))]
+        # The sudo dialogs in /usr/local/libexec are root-owned copies, not
+        # links: night-sudo-dialogs-install puts them there.
         return pairs
     pairs = [
         (home / '.gitconfig', night / 'symlinkme/local/.gitconfig'),

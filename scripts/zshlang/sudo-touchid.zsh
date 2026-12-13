@@ -8,7 +8,7 @@
 #: shown, and falls back to the password dialog. Everywhere else
 #: (non-interactive shells such as agents' and BrishGarden's, SSH sessions,
 #: Linux, a Mac without the helper) `sudo' stays /usr/bin/sudo with its
-#: terminal prompt. See `swift/claude_askpass_touchid.swift'.
+#: terminal prompt. See `swift/night_askpass_touchid.swift'.
 #:
 #: Paths are literals, not variables, so nothing in the environment can point
 #: `sudo' at another program.
@@ -19,7 +19,7 @@ function h-night-sudo-touchid-usable-p {
     [[ "${OSTYPE}" == darwin* ]] || return 1
     #: Touch ID cannot show over SSH; the terminal prompt works there.
     [[ -z "${SSH_CONNECTION}${SSH_CLIENT}${SSH_TTY}" ]] || return 1
-    [[ -x /usr/bin/sudo && -x /usr/local/libexec/claude-askpass-touchid && -x /usr/local/libexec/claude-askpass ]]
+    [[ -x /usr/bin/sudo && -x /usr/local/libexec/night-askpass-touchid && -x /usr/local/libexec/night-askpass ]]
 }
 
 function night-sudo-touchid {
@@ -38,11 +38,11 @@ function night-sudo-touchid {
     local arg
     for arg in "$@" ; do
         if [[ "${arg}" == (--stdin|--askpass|-[[:alnum:]]#[SA][[:alnum:]]#) ]] ; then
-            SUDO_ASKPASS="${SUDO_ASKPASS:-/usr/local/libexec/claude-askpass}" /usr/bin/sudo "$@"
+            SUDO_ASKPASS="${SUDO_ASKPASS:-/usr/local/libexec/night-askpass}" /usr/bin/sudo "$@"
             return $?
         fi
     done
 
-    SUDO_ASKPASS=/usr/local/libexec/claude-askpass /usr/bin/sudo -A "$@"
+    SUDO_ASKPASS=/usr/local/libexec/night-askpass /usr/bin/sudo -A "$@"
 }
 ##

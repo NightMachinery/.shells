@@ -5,23 +5,23 @@
 // build_cmd: swiftc -O main.swift -o ./script
 // scriptisto-end
 
-// claude-askpass-touchid: a sudo askpass that hands sudo the password after
+// night-askpass-touchid: a sudo askpass that hands sudo the password after
 // Touch ID, with the sudo command shown in the Touch ID sheet.
 //
 // Installed root-owned (ad-hoc signed, hardened runtime) as
-// /usr/local/libexec/claude-askpass-touchid by the hardening root steps, and
-// run by /usr/local/libexec/claude-askpass (askpass.py), which execs into it,
+// /usr/local/libexec/night-askpass-touchid by night-sudo-dialogs-install, and
+// run by /usr/local/libexec/night-askpass (night-askpass.py), which execs into it,
 // so its parent is sudo itself. On any failure it execs back into
-// `claude-askpass --no-touchid`, the password dialog.
+// `night-askpass --no-touchid`, the password dialog.
 //
 // Usage:
-//   claude-askpass-touchid askpass [<prompt>]   what sudo runs (via askpass.py)
-//   claude-askpass-touchid setup                store the sudo password (hidden prompt)
-//   claude-askpass-touchid remove               delete the stored password
-//   claude-askpass-touchid check                print the safety checks, no Touch ID
+//   night-askpass-touchid askpass [<prompt>]   what sudo runs (via night-askpass.py)
+//   night-askpass-touchid setup                store the sudo password (hidden prompt)
+//   night-askpass-touchid remove               delete the stored password
+//   night-askpass-touchid check                print the safety checks, no Touch ID
 //
 // The password is a generic password in the login keychain (service
-// `claude-askpass-sudo`), whose access list trusts only this binary (by its
+// `night-askpass-sudo`), whose access list trusts only this binary (by its
 // code hash), so other programs get a keychain prompt instead of the data.
 // Before reading it, askpass mode requires:
 //   1. its parent is /usr/bin/sudo (by executable path, not argv[0]);
@@ -36,17 +36,17 @@ import Foundation
 import LocalAuthentication
 import Security
 
-let installedPath = "/usr/local/libexec/claude-askpass-touchid"
-let fallbackPath = "/usr/local/libexec/claude-askpass"
+let installedPath = "/usr/local/libexec/night-askpass-touchid"
+let fallbackPath = "/usr/local/libexec/night-askpass"
 let psPath = "/bin/ps"
-let keychainService = "claude-askpass-sudo"
+let keychainService = "night-askpass-sudo"
 let authTimeoutSeconds = 60.0
 // The Touch ID sheet is small, so the command is cut harder than in the
 // password dialog; the start and the end both stay visible.
 let reasonMaxScalars = 200
 let reasonTailScalars = 60
 
-#if CLAUDE_ASKPASS_TEST
+#if NIGHT_ASKPASS_TEST
 // Test builds only: a stand-in for /usr/bin/sudo, an explicit keychain, and a
 // `get` that skips Touch ID. Release builds have none of these.
 let sudoPath = ProcessInfo.processInfo.environment["TEST_SUDO_PATH"] ?? "/usr/bin/sudo"
@@ -55,11 +55,11 @@ let sudoPath = "/usr/bin/sudo"
 #endif
 
 func warn(_ message: String) {
-    FileHandle.standardError.write(Data(("claude-askpass-touchid: " + message + "\n").utf8))
+    FileHandle.standardError.write(Data(("night-askpass-touchid: " + message + "\n").utf8))
 }
 
 /// One line with no control, format or unassigned characters, cut to about
-/// maxScalars with its start and end kept; the same rule as askpass.py.
+/// maxScalars with its start and end kept; the same rule as night-askpass.py.
 func sanitize(_ text: String, maxScalars: Int, tailScalars: Int) -> String {
     var scalars: [Unicode.Scalar] = []
     for scalar in text.unicodeScalars {
@@ -288,7 +288,7 @@ func storePassword(_ password: String, keychain: SecKeychain?) -> OSStatus {
     var status = SecTrustedApplicationCreateFromPath(nil, &me)
     guard status == errSecSuccess, let me = me else { return status }
     var access: SecAccess?
-    status = SecAccessCreate("claude-askpass sudo password" as CFString, [me] as CFArray, &access)
+    status = SecAccessCreate("night-askpass sudo password" as CFString, [me] as CFArray, &access)
     guard status == errSecSuccess, let access = access else { return status }
     status = requirePassphraseInPrompts(access)
     guard status == errSecSuccess else { return status }
@@ -304,7 +304,7 @@ func storePassword(_ password: String, keychain: SecKeychain?) -> OSStatus {
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: keychainService,
         kSecAttrAccount as String: currentUser(),
-        kSecAttrLabel as String: "claude-askpass sudo password",
+        kSecAttrLabel as String: "night-askpass sudo password",
         kSecValueData as String: Data(password.utf8),
         kSecAttrAccess as String: access,
     ]
@@ -326,7 +326,7 @@ func readSecret(_ prompt: String) -> String? {
     return String(cString: buffer)
 }
 
-#if !CLAUDE_ASKPASS_TEST
+#if !NIGHT_ASKPASS_TEST
 /// Checks the password with sudo itself (on stdin, never argv), so a typo is
 /// not stored.
 func sudoAccepts(_ password: String) -> Bool {
@@ -368,7 +368,7 @@ func authenticate(reason: String) -> (Bool, String) {
 
 func fallback(_ why: String, prompt: String) -> Never {
     warn(why + "; using the password dialog")
-    #if !CLAUDE_ASKPASS_TEST
+    #if !NIGHT_ASKPASS_TEST
     let argv: [String] = [fallbackPath, "--no-touchid", prompt]
     var cArgs = argv.map { strdup($0) }
     cArgs.append(nil)
@@ -403,7 +403,7 @@ func askpass(prompt: String) -> Never {
 
 var args = Array(CommandLine.arguments.dropFirst())
 var keychain: SecKeychain? = nil
-#if CLAUDE_ASKPASS_TEST
+#if NIGHT_ASKPASS_TEST
 if args.count >= 2, args[0] == "--keychain" {
     var opened: SecKeychain?
     let status = SecKeychainOpen(args[1], &opened)
@@ -419,7 +419,7 @@ case "setup":
         warn("note: the keychain trusts this exact binary; run setup from \(installedPath)")
     }
     var verify = true
-    #if CLAUDE_ASKPASS_TEST
+    #if NIGHT_ASKPASS_TEST
     verify = false
     let password = ProcessInfo.processInfo.environment["TEST_PASSWORD"] ?? ""
     #else
@@ -430,7 +430,7 @@ case "setup":
     let password = first
     #endif
     guard !password.isEmpty else { warn("empty password; nothing stored"); exit(1) }
-    #if !CLAUDE_ASKPASS_TEST
+    #if !NIGHT_ASKPASS_TEST
     if verify && !sudoAccepts(password) {
         warn("sudo rejected that password; nothing stored")
         exit(1)
@@ -453,7 +453,7 @@ case "check":
     print("GUI session: \(checks.gui)")
     print("password stored: \(itemExists(keychain: keychain))")
     print("reason: \(checks.reason)")
-#if CLAUDE_ASKPASS_TEST
+#if NIGHT_ASKPASS_TEST
 case "get":
     let (password, status) = readPassword(keychain: keychain)
     guard let password = password else { warn("read failed: \(statusText(status))"); exit(8) }
