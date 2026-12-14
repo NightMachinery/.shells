@@ -430,18 +430,24 @@ case "setup":
     let password = ProcessInfo.processInfo.environment["TEST_PASSWORD"] ?? ""
     #else
     if args.contains("--no-verify") { verify = false }
-    guard let first = readSecret("sudo password to store: "),
-          let second = readSecret("again: ") else { warn("no password read"); exit(1) }
-    guard first == second else { warn("the two entries differ; nothing stored"); exit(1) }
-    let password = first
-    #endif
-    guard !password.isEmpty else { warn("empty password; nothing stored"); exit(1) }
-    #if !NIGHT_ASKPASS_TEST
-    if verify && !sudoAccepts(password) {
-        warn("sudo rejected that password; nothing stored")
-        exit(1)
+    // Ask once and let sudo judge it, asking again until it accepts: sudo is
+    // a better typo check than a second entry. Only --no-verify, which has no
+    // such check, asks twice. An empty entry or end of input gives up.
+    var password = ""
+    while true {
+        guard let entry = readSecret("sudo password to store (empty to cancel): "),
+              !entry.isEmpty else { warn("nothing stored"); exit(1) }
+        if verify {
+            if sudoAccepts(entry) { password = entry; break }
+            warn("sudo rejected that password; try again")
+        } else {
+            guard let again = readSecret("again: ") else { warn("nothing stored"); exit(1) }
+            if entry == again { password = entry; break }
+            warn("the two entries differ; try again")
+        }
     }
     #endif
+    guard !password.isEmpty else { warn("empty password; nothing stored"); exit(1) }
     _ = verify
     let status = storePassword(password, keychain: keychain)
     guard status == errSecSuccess else { warn("storing failed: \(statusText(status))"); exit(1) }
