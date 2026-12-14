@@ -76,7 +76,8 @@ copy is current.
 
 When no password is stored, or the helper was rebuilt, the installer then
 runs `/usr/local/libexec/night-askpass-touchid setup`, which asks for the sudo
-password twice. It stores it in the login keychain (service
+password, checks it with sudo, and asks again until sudo accepts it. It stores
+it in the login keychain (service
 `night-askpass-sudo`), readable without a prompt only by that binary,
 identified by its code hash, so a rebuilt binary (after a source or compiler
 change) needs it stored again. Without a terminal the installer only says to

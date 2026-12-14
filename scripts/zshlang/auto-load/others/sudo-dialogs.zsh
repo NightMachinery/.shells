@@ -27,7 +27,7 @@ function night-sudo-dialogs-install {
     #: binary is a new code hash, which the stored password does not trust.
     #:
     #: So, given a terminal, it then runs the helper's =setup= (which asks
-    #: for the sudo password twice) whenever no password is stored or the
+    #: for the sudo password, retrying until sudo accepts it) whenever no password is stored or the
     #: helper changed. Setup stays a separate step inside: it must run as
     #: you, from the installed path, to write your login keychain, while the
     #: install runs as root.
