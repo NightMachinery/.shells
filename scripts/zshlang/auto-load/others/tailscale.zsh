@@ -1,6 +1,163 @@
 ##
 aliasfn tailscale-status tailscale status
 ##
+function tailscaled-hardened-install {
+    #: Run tailscaled as root from a root-owned copy, not from Homebrew's tree.
+    #:
+    #: WHY: `brew services start tailscale' makes launchd run
+    #: /opt/homebrew/opt/tailscale/bin/tailscaled as root, but /opt/homebrew
+    #: belongs to the user. Anything running as the user can replace that
+    #: binary and get root at the next restart; a plain `brew upgrade' already
+    #: did so silently (a daemon reporting 1.104.2 ran while 1.106.4 sat on
+    #: disk). Its log also went to /opt/homebrew/var/log, where the user could
+    #: plant a symlink for root to write through.
+    #:
+    #: So this installs, in one root step:
+    #: - /usr/local/libexec/tailscaled, a copy of Homebrew's, re-signed ad hoc
+    #:   (see [agfi:tailscale-firewall-allow-darwin]) and registered with ALF;
+    #: - /Library/LaunchDaemons/com.night.tailscaled.plist, with ProcessType
+    #:   Interactive (see [agfi:tailscale-fix-process-priority]) and its log in
+    #:   /var/log;
+    #: and removes Homebrew's LaunchDaemon. State stays in /Library/Tailscale,
+    #: so the node keeps its login.
+    #:
+    #: The restart drops every tailnet connection for a few seconds, including
+    #: a Tailscale SSH session this runs from, so it runs detached.
+    #:
+    #: @warn `brew upgrade tailscale' no longer updates the daemon: re-run this
+    #: afterwards (`--check' says when the copies differ). Never use
+    #: `brew services' for tailscale again; it would put back the root job
+    #: that runs the user-owned binary.
+    #:
+    #: @usage tailscaled-hardened-install          #: install or update (needs root)
+    #: @usage tailscaled-hardened-install --check  #: report only; no root
+    ##
+    local check_p=''
+    case "${1}" in
+        --check) check_p=y ;;
+        '') ;;
+        *) ecerr "usage: $0 [--check]" ; return 2 ;;
+    esac
+    if [[ "${OSTYPE}" != darwin* ]] ; then
+        ecerr "$0: macOS only"
+        return 1
+    fi
+
+    local label=com.night.tailscaled
+    local bin=/usr/local/libexec/tailscaled
+    local plist="/Library/LaunchDaemons/${label}.plist"
+    local log=/var/log/tailscaled.log
+    local src
+    src="$(command brew --prefix tailscale 2>/dev/null)/bin/tailscaled"
+    if [[ ! -x "${src}" ]] ; then
+        ecerr "$0: no Homebrew tailscaled at ${src}; brew install tailscale"
+        return 1
+    fi
+    src="$(greadlink -f "${src}")" || return 1
+
+    local tmp
+    tmp="$(command mktemp -d -t tailscaled-hardened)" || return 1
+    {
+        local bin_new="${tmp}/tailscaled" plist_new="${tmp}/${label}.plist"
+        command cp "${src}" "${bin_new}" || return 1
+        #: An ad-hoc signature has no timestamp, so the same source signs to
+        #: the same bytes and an unchanged install compares equal.
+        command codesign --force --sign - --identifier com.tailscale.tailscaled "${bin_new}" 2>/dev/null || {
+            ecerr "$0: codesign failed" ; return 1 }
+        command cat > "${plist_new}" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>${label}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>${bin}</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardOutPath</key>
+	<string>${log}</string>
+	<key>StandardErrorPath</key>
+	<string>${log}</string>
+</dict>
+</plist>
+EOF
+
+        local -a stale=()
+        command cmp -s "${bin_new}" "${bin}" || stale+=( binary )
+        command cmp -s "${plist_new}" "${plist}" || stale+=( plist )
+        local p
+        for p in "${bin}" "${plist}" ; do
+            [[ -e "${p}" ]] || continue
+            if [[ -L "${p}" ]] || command find "${p}" \( ! -user root -o -perm -020 -o -perm -002 \) -print -quit | command grep -q . ; then
+                stale+=( "ownership of ${p}" )
+            fi
+        done
+        local -a brew_plists=( /Library/LaunchDaemons/{sh.brew,homebrew.mxcl}.tailscale.plist(N) )
+        (( ${#brew_plists} )) && stale+=( "Homebrew LaunchDaemon ${brew_plists[*]}" )
+
+        if [[ -x "${bin}" ]] ; then
+            ecgray "$0: installed $("${bin}" --version 2>/dev/null | head -n 1), Homebrew $("${src}" --version 2>/dev/null | head -n 1)"
+        fi
+        if (( ${#stale} == 0 )) ; then
+            ecgray "$0: up to date"
+            command launchctl print "system/${label}" 2>/dev/null | command grep -E '^\s*(state|pid) ='
+            return 0
+        fi
+        if [[ -n "${check_p}" ]] ; then
+            ecerr "$0: to install or fix: ${(j:, :)stale}"
+            return 1
+        fi
+
+        ecgray "$0: installing (${(j:, :)stale}); one root step, then tailscaled restarts detached"
+        local -a sudo_cmd=( ${(@f)"$(h-sudo-cmd)"} )
+        #: Absolute paths only: root's environment is not ours to trust. The
+        #: restart log lives in /var/log, which only root can write, so no
+        #: planted symlink can redirect it.
+        "${sudo_cmd[@]}" /bin/sh -c '
+set -eu
+label=$1 bin=$2 plist=$3
+/bin/mkdir -p /usr/local/libexec
+/usr/bin/install -o root -g wheel -m 755 "$4" "${bin}.new"
+/bin/mv -f "${bin}.new" "${bin}"
+/usr/bin/install -o root -g wheel -m 644 "$5" "${plist}"
+fw=/usr/libexec/ApplicationFirewall/socketfilterfw
+"${fw}" --add "${bin}" >/dev/null
+"${fw}" --unblockapp "${bin}" >/dev/null
+/usr/bin/perl -MPOSIX -e "exit 0 if fork; POSIX::setsid(); exec @ARGV or die" -- /bin/sh -c '"'"'
+exec >/var/log/tailscaled-hardened-install.log 2>&1 </dev/null
+label=$1 plist=$2
+sleep 1
+for old in sh.brew.tailscale homebrew.mxcl.tailscale ; do
+    /bin/launchctl bootout "system/${old}" 2>/dev/null || true
+    /bin/rm -f "/Library/LaunchDaemons/${old}.plist"
+done
+/bin/launchctl bootout "system/${label}" 2>/dev/null || true
+#: A Homebrew tailscaled started by hand has no job to boot out.
+/usr/bin/pkill -x -f "/opt/homebrew/(opt|Cellar)/tailscale(/[0-9.]+)?/bin/tailscaled" || true
+sleep 1
+for i in 1 2 3 4 5 6 7 8 9 10 ; do
+    /bin/launchctl bootstrap system "${plist}" && exit 0
+    sleep 2
+done
+exit 1'"'"' sh "${label}" "${plist}"
+' tailscaled-hardened-install "${label}" "${bin}" "${plist}" "${bin_new}" "${plist_new}" || {
+            ecerr "$0: the root step failed" ; return 1 }
+        ecgray "$0: tailscaled is restarting; tailnet connections drop for a few seconds (log: /var/log/tailscaled-hardened-install.log)."
+        ecgray "$0: then confirm with \`$0 --check' and \`tailscale status'."
+    } always {
+        #: The detached restart has already read what it needs; the binary and
+        #: plist were copied into place before it started.
+        command rm -rf -- "${tmp}"
+    }
+}
+
 function tailscale-fix-process-priority {
     #: Make Homebrew's tailscaled an Interactive launchd job, so the shells it
     #: starts for Tailscale SSH run at full speed.
@@ -24,6 +181,10 @@ function tailscale-fix-process-priority {
     #: @usage tailscale-fix-process-priority          #: set and reload (needs root)
     #: @usage tailscale-fix-process-priority --check  #: report only; no root
     ##
+    if [[ -e /Library/LaunchDaemons/com.night.tailscaled.plist ]] ; then
+        ecgray "$0: the hardened install already runs tailscaled as Interactive; see [agfi:tailscaled-hardened-install]"
+        return 0
+    fi
     local plist=( /Library/LaunchDaemons/{sh.brew,homebrew.mxcl}.tailscale.plist(N) )
     if (( ${#plist} != 1 )) ; then
         ecerr "$0: expected one Homebrew tailscale LaunchDaemon, found ${#plist}: ${plist[*]}"
@@ -125,6 +286,9 @@ function tailscale-firewall-allow-darwin {
     fi
 
     local ts_sym="${commands[tailscaled]}"
+    #: The hardened install registers its own root-owned copy; that is the
+    #: binary that runs.
+    [[ -x /usr/local/libexec/tailscaled ]] && ts_sym=/usr/local/libexec/tailscaled
     if test -z "$ts_sym" ; then
         ecerr "$0: tailscaled is not in PATH"
         return 1
