@@ -104,14 +104,20 @@ func pipeHandles(pid: pid_t, fd: Int32) -> (UInt64, UInt64)? {
     return (info.pipeinfo.pipe_handle, info.pipeinfo.pipe_peerhandle)
 }
 
-/// Alive and not a zombie (a zombie has no open files, and the kernel will
-/// not list them).
+/// Alive, not a zombie and not exiting: the only processes that could still
+/// read a pipe end. A zombie has no open files, and the kernel will not list
+/// them. An exiting one (P_WEXIT, which only the kernel sets and never
+/// clears) may keep its files while the kernel tears it down, and the kernel
+/// will not list those either; but its threads never return to user code, so
+/// it cannot pass on anything it reads. One agy process sat in that state for
+/// 16 days and, until this check, turned every Touch ID request into a
+/// password dialog.
 func holdsFiles(_ pid: pid_t) -> Bool {
     var info = kinfo_proc()
     var size = MemoryLayout<kinfo_proc>.size
     var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
     guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return false }
-    return info.kp_proc.p_stat != SZOMB
+    return info.kp_proc.p_stat != SZOMB && info.kp_proc.p_flag & P_WEXIT == 0
 }
 
 /// Whether some other process with our effective uid holds the pipe end
