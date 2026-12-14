@@ -45,9 +45,9 @@ if isScion ; then
     command open -gj -a Maccy
 fi
 
-#: Reconciles any expired [agfi:battery-charge-limit-disable-for] timer on boot
+#: Reconciles any expired [agfi:battery-charge-full-for] timer on boot
 #: (and reapplies the legacy SMC limit on Macs without native Charge Limit).
-battery-charge-limit-restore-status
+battery-charge-restore-status
 
 if isMe || isGrayfur ; then
     tmuxnewsh2 serve-dl caddy run --config $NIGHTDIR/launchers/Caddyfile_darwin

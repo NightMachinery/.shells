@@ -52,19 +52,19 @@ alias energy-monitor-darwin='power-monitor-darwin'
 ##
 redis-defvar battery_charge_limit_p
 
-typeset -g battery_charge_limit_backend="${battery_charge_limit_backend:-auto}"
+typeset -g battery_charge_backend="${battery_charge_backend:-auto}"
 typeset -g battery_charge_limit_default="${battery_charge_limit_default:-80}"
-typeset -g battery_charge_limit_disable_for_default="${battery_charge_limit_disable_for_default:-24h}"
-typeset -g battery_charge_limit_state_dir="${battery_charge_limit_state_dir:-${HOME}/.local/state/battery-charge-limit}"
-typeset -g battery_charge_limit_launchd_label="com.user.battery-charge-limit-restore"
-typeset -g battery_charge_limit_log="${battery_charge_limit_log:-${HOME}/logs/battery-charge-limit.log}"
+typeset -g battery_charge_full_for_default="${battery_charge_full_for_default:-24h}"
+typeset -g battery_charge_state_dir="${battery_charge_state_dir:-${HOME}/.local/state/battery-charge}"
+typeset -g battery_charge_launchd_label="com.user.battery-charge-restore"
+typeset -g battery_charge_log="${battery_charge_log:-${HOME}/logs/battery-charge.log}"
 
 typeset -g smc_command="/usr/local/bin/smc"
 typeset -g smc_charge_limit_key="CHWA"
 typeset -g smc_charge_limit_status_on="01"
 typeset -g smc_charge_limit_status_off="00"
 
-function h-battery-charge-limit-helper {
+function h-battery-charge-helper {
     local p="${NIGHTDIR:-${HOME}/scripts}/objective-c/battery_charge_limit.m"
     if [[ -x "${p}" ]] ; then
         REPLY="${p}"
@@ -76,21 +76,21 @@ function h-battery-charge-limit-helper {
     REPLY="${found}"
 }
 
-function h-battery-charge-limit-native-supported-p {
+function h-battery-charge-native-supported-p {
     isDarwin || return 1
 
     local REPLY
-    h-battery-charge-limit-helper || return 1
+    h-battery-charge-helper || return 1
     "${REPLY}" supported >/dev/null 2>&1
 }
 
-function h-battery-charge-limit-backend {
+function h-battery-charge-backend {
     isDarwin || return 1
 
-    local pref="${battery_charge_limit_backend:-auto}"
+    local pref="${battery_charge_backend:-auto}"
     case "${pref}" in
         native)
-            h-battery-charge-limit-native-supported-p || return 1
+            h-battery-charge-native-supported-p || return 1
             REPLY="native"
             return 0
             ;;
@@ -100,7 +100,7 @@ function h-battery-charge-limit-backend {
             return 0
             ;;
         auto)
-            if h-battery-charge-limit-native-supported-p ; then
+            if h-battery-charge-native-supported-p ; then
                 REPLY="native"
                 return 0
             elif test -e "${smc_command}" ; then
@@ -110,35 +110,35 @@ function h-battery-charge-limit-backend {
             return 1
             ;;
         *)
-            ecerr "$0: unknown battery_charge_limit_backend: ${pref}"
+            ecerr "$0: unknown battery_charge_backend: ${pref}"
             return 1
             ;;
     esac
 }
 
-function h-battery-charge-limit-state-file {
-    REPLY="${battery_charge_limit_state_dir}/disable-until"
+function h-battery-charge-state-file {
+    REPLY="${battery_charge_state_dir}/full-until"
 }
 
-function h-battery-charge-limit-timer-plist {
-    REPLY="${HOME}/Library/LaunchAgents/${battery_charge_limit_launchd_label}.plist"
+function h-battery-charge-timer-plist {
+    REPLY="${HOME}/Library/LaunchAgents/${battery_charge_launchd_label}.plist"
 }
 
-function h-battery-charge-limit-fmt-epoch {
+function h-battery-charge-fmt-epoch {
     local epoch="${1}"
     zmodload -F zsh/datetime b:strftime 2>/dev/null || true
     strftime '%Y-%m-%d %H:%M' "${epoch}"
 }
 
-function h-battery-charge-limit-timer-cancel {
+function h-battery-charge-timer-cancel {
     local state_file plist REPLY
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
-    h-battery-charge-limit-timer-plist
+    h-battery-charge-timer-plist
     plist="${REPLY}"
 
     if isDarwin ; then
-        command launchctl bootout "gui/${UID}/${battery_charge_limit_launchd_label}" 2>/dev/null || true
+        command launchctl bootout "gui/${UID}/${battery_charge_launchd_label}" 2>/dev/null || true
         if [[ -e "${plist}" ]] ; then
             command rm -f -- "${plist}"
         fi
@@ -149,7 +149,7 @@ function h-battery-charge-limit-timer-cancel {
     fi
 }
 
-function h-battery-charge-limit-timer-schedule {
+function h-battery-charge-timer-schedule {
     local until_epoch="${1}"
     assert-args until_epoch @RET
 
@@ -173,10 +173,10 @@ function h-battery-charge-limit-timer-schedule {
     M=$(( 10#${M} ))
 
     local plist REPLY
-    h-battery-charge-limit-timer-plist
+    h-battery-charge-timer-plist
     plist="${REPLY}"
 
-    command mkdir -p -- "${plist:h}" "${battery_charge_limit_log:h}" @RET
+    command mkdir -p -- "${plist:h}" "${battery_charge_log:h}" @RET
 
     local launchd_path="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     command cat > "${plist}" <<EOF
@@ -185,12 +185,12 @@ function h-battery-charge-limit-timer-schedule {
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>${battery_charge_limit_launchd_label}</string>
+	<string>${battery_charge_launchd_label}</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/zsh</string>
 		<string>-c</string>
-		<string>battery-charge-limit-reconcile</string>
+		<string>battery-charge-reconcile</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
@@ -213,28 +213,28 @@ function h-battery-charge-limit-timer-schedule {
 	<key>ProcessType</key>
 	<string>Background</string>
 	<key>StandardOutPath</key>
-	<string>${battery_charge_limit_log}</string>
+	<string>${battery_charge_log}</string>
 	<key>StandardErrorPath</key>
-	<string>${battery_charge_limit_log}</string>
+	<string>${battery_charge_log}</string>
 </dict>
 </plist>
 EOF
 
-    command launchctl bootout "gui/${UID}/${battery_charge_limit_launchd_label}" 2>/dev/null || true
+    command launchctl bootout "gui/${UID}/${battery_charge_launchd_label}" 2>/dev/null || true
     if ! command launchctl bootstrap "gui/${UID}" "${plist}" ; then
         ecerr "$0: launchctl bootstrap failed for ${plist}; unlock/wake hooks will still enforce the deadline"
         return 1
     fi
 }
 
-function h-battery-charge-limit-state-write {
+function h-battery-charge-state-write {
     local until_epoch="${1}" restore_limit="${2}" restore_obc="${3}" duration_secs="${4}"
     assert-args until_epoch restore_limit restore_obc duration_secs @RET
 
     zmodload -F zsh/datetime p:EPOCHSECONDS @RET
 
     local state_file REPLY
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
 
     command mkdir -p -- "${state_file:h}" @RET
@@ -249,22 +249,22 @@ function h-battery-charge-limit-state-write {
     command mv -f -- "${tmp_file}" "${state_file}" @RET
 }
 
-function h-battery-charge-limit-native-enable {
+function h-battery-charge-native-limit {
     local limit="${1:-${battery_charge_limit_default}}"
 
     local helper REPLY
-    h-battery-charge-limit-helper @RET
+    h-battery-charge-helper @RET
     helper="${REPLY}"
 
     ecgray "$0 (${limit}%)"
     "${helper}" set "${limit}" @RET
 }
 
-function h-battery-charge-limit-native-disable {
+function h-battery-charge-native-full {
     local disable_obc_mode="${1:-temp}"
 
     local helper REPLY
-    h-battery-charge-limit-helper @RET
+    h-battery-charge-helper @RET
     helper="${REPLY}"
 
     local raw
@@ -294,7 +294,7 @@ function h-battery-charge-limit-native-disable {
     fi
 }
 
-function h-battery-charge-limit-smc-enable {
+function h-battery-charge-smc-limit {
     assert test -e "${smc_command}" @RET
 
     ecgray "$0"
@@ -303,7 +303,7 @@ function h-battery-charge-limit-smc-enable {
     assert battery_charge_limit_p_set true @RET
 }
 
-function h-battery-charge-limit-smc-disable {
+function h-battery-charge-smc-full {
     assert test -e "${smc_command}" @RET
 
     ecgray "$0"
@@ -312,9 +312,9 @@ function h-battery-charge-limit-smc-disable {
     assert battery_charge_limit_p_set false @RET
 }
 
-function battery-charge-limit-enable {
-    : "usage: battery-charge-limit-enable [<percent=80>]
-Enables the battery charge limit (default 80%) and cancels any disable-for timer."
+function battery-charge-limit {
+    : "usage: battery-charge-limit [<percent=80>]
+Caps battery charging at <percent> (default 80%; 100 delegates to battery-charge-full) and cancels any full-for timer."
     #: [[id:34b5f3ab-988c-4fdb-93d6-1d0ba6b964f2][battery-charge-limit-enable]]
     if ! isDarwin ; then
         @NA
@@ -323,19 +323,19 @@ Enables the battery charge limit (default 80%) and cancels any disable-for timer
 
     local limit="${1:-${battery_charge_limit_default}}"
     if [[ "${limit}" == "100" ]] ; then
-        battery-charge-limit-disable
+        battery-charge-full
         return $?
     fi
 
     local backend REPLY
-    if ! h-battery-charge-limit-backend ; then
+    if ! h-battery-charge-backend ; then
         ecerr "$0: neither native macOS Charge Limit nor ${smc_command} is available"
         return 1
     fi
     backend="${REPLY}"
 
     local state_file restore_obc="0"
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
     if [[ -f "${state_file}" ]] ; then
         local k v
@@ -344,48 +344,35 @@ Enables the battery charge limit (default 80%) and cancels any disable-for timer
         done < "${state_file}"
     fi
 
-    h-battery-charge-limit-timer-cancel
+    h-battery-charge-timer-cancel
 
     if [[ "${backend}" == "native" ]] ; then
-        h-battery-charge-limit-native-enable "${limit}" @RET
+        h-battery-charge-native-limit "${limit}" @RET
         if [[ "${restore_obc}" == "1" ]] ; then
-            h-battery-charge-limit-helper && "${REPLY}" obc-enable || true
+            h-battery-charge-helper && "${REPLY}" obc-enable || true
         fi
     else
-        h-battery-charge-limit-smc-enable @RET
+        h-battery-charge-smc-limit @RET
     fi
 }
 
-function battery-charge-limit-set {
-    : "usage: battery-charge-limit-set <percent>
-Sets macOS's native Charge Limit to an explicit percentage (e.g. 80, 85, 90, 95, 100)."
-    local limit="${1}"
-    assert-args limit @RET
-
-    if [[ "${limit}" == "100" ]] ; then
-        battery-charge-limit-disable
-    else
-        battery-charge-limit-enable "${limit}"
-    fi
-}
-
-function battery-charge-limit-disable {
-    : "usage: battery-charge-limit-disable
-Disables the battery charge limit indefinitely and cancels any disable-for timer."
+function battery-charge-full {
+    : "usage: battery-charge-full
+Allows charging to 100% indefinitely and cancels any full-for timer."
     if ! isDarwin ; then
         @NA
         return $?
     fi
 
     local backend REPLY
-    if ! h-battery-charge-limit-backend ; then
+    if ! h-battery-charge-backend ; then
         ecerr "$0: neither native macOS Charge Limit nor ${smc_command} is available"
         return 1
     fi
     backend="${REPLY}"
 
     local state_file restore_obc="0"
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
     if [[ -f "${state_file}" ]] ; then
         local k v
@@ -394,20 +381,20 @@ Disables the battery charge limit indefinitely and cancels any disable-for timer
         done < "${state_file}"
     fi
 
-    h-battery-charge-limit-timer-cancel
+    h-battery-charge-timer-cancel
 
     if [[ "${backend}" == "native" ]] ; then
         if [[ "${restore_obc}" == "1" ]] ; then
-            h-battery-charge-limit-helper && "${REPLY}" obc-enable || true
+            h-battery-charge-helper && "${REPLY}" obc-enable || true
         fi
-        h-battery-charge-limit-native-disable temp @RET
+        h-battery-charge-native-full temp @RET
     else
-        h-battery-charge-limit-smc-disable @RET
+        h-battery-charge-smc-full @RET
     fi
 }
 
-function battery-charge-limit-disable-until-tomorrow {
-    : "usage: battery-charge-limit-disable-until-tomorrow
+function battery-charge-full-until-tomorrow {
+    : "usage: battery-charge-full-until-tomorrow
 Uses macOS's built-in 'Allow Until Tomorrow' override (resets at 06:00)."
     if ! isDarwin ; then
         @NA
@@ -415,24 +402,24 @@ Uses macOS's built-in 'Allow Until Tomorrow' override (resets at 06:00)."
     fi
 
     local helper REPLY
-    h-battery-charge-limit-helper @RET
+    h-battery-charge-helper @RET
     helper="${REPLY}"
 
-    h-battery-charge-limit-timer-cancel
+    h-battery-charge-timer-cancel
 
     ecgray "$0"
     "${helper}" temp-disable @RET
 }
 
-function battery-charge-limit-disable-for {
-    : "usage: battery-charge-limit-disable-for [<duration=24h>]
+function battery-charge-full-for {
+    : "usage: battery-charge-full-for [<duration=24h>]
 Allows charging to 100% for <duration> (default 24h), then restores the previous limit."
     if ! isDarwin ; then
         @NA
         return $?
     fi
 
-    local dur="${1:-${battery_charge_limit_disable_for_default}}"
+    local dur="${1:-${battery_charge_full_for_default}}"
     local secs
     secs="$(dur2sec "${dur}")" @RET
     if (( secs <= 0 )) ; then
@@ -441,7 +428,7 @@ Allows charging to 100% for <duration> (default 24h), then restores the previous
     fi
 
     local backend REPLY
-    if ! h-battery-charge-limit-backend ; then
+    if ! h-battery-charge-backend ; then
         ecerr "$0: neither native macOS Charge Limit nor ${smc_command} is available"
         return 1
     fi
@@ -451,10 +438,10 @@ Allows charging to 100% for <duration> (default 24h), then restores the previous
     local until_epoch=$(( EPOCHSECONDS + secs ))
 
     local state_file restore_limit="" restore_obc=""
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
 
-    #: If a disable-for timer is already active, keep its original restore target
+    #: If a full-for timer is already active, keep its original restore target
     #: instead of capturing 100% / OBC-off as the state to restore.
     if [[ -f "${state_file}" ]] ; then
         local k v
@@ -468,7 +455,7 @@ Allows charging to 100% for <duration> (default 24h), then restores the previous
 
     if [[ "${backend}" == "native" ]] ; then
         local helper
-        h-battery-charge-limit-helper @RET
+        h-battery-charge-helper @RET
         helper="${REPLY}"
 
         if [[ -z "${restore_limit}" || -z "${restore_obc}" ]] ; then
@@ -498,29 +485,29 @@ Allows charging to 100% for <duration> (default 24h), then restores the previous
         fi
 
         #: Disable OBC as well during the window so macOS cannot hold at 80% for
-        #: Optimized Battery Charging; reconcile/enable restores it afterwards.
-        h-battery-charge-limit-native-disable off @RET
+        #: Optimized Battery Charging; reconcile/limit restores it afterwards.
+        h-battery-charge-native-full off @RET
     else
         restore_limit="${restore_limit:-${battery_charge_limit_default}}"
         restore_obc="0"
-        h-battery-charge-limit-smc-disable @RET
+        h-battery-charge-smc-full @RET
     fi
 
-    h-battery-charge-limit-state-write "${until_epoch}" "${restore_limit}" "${restore_obc}" "${secs}" @RET
-    h-battery-charge-limit-timer-schedule "${until_epoch}" || true
+    h-battery-charge-state-write "${until_epoch}" "${restore_limit}" "${restore_obc}" "${secs}" @RET
+    h-battery-charge-timer-schedule "${until_epoch}" || true
 
     local until_str
-    until_str="$(h-battery-charge-limit-fmt-epoch "${until_epoch}")"
+    until_str="$(h-battery-charge-fmt-epoch "${until_epoch}")"
     ecgray "$0: full charge enabled for $(seconds-fmt-short "${secs}") (restoring ${restore_limit}% limit at ${until_str})"
 }
 
-function battery-charge-limit-reconcile {
-    : "usage: battery-charge-limit-reconcile
-If a disable-for deadline has passed, restores the charge limit and clears the timer."
+function battery-charge-reconcile {
+    : "usage: battery-charge-reconcile
+If a full-for deadline has passed, restores the charge limit and clears the timer."
     isDarwin || return 0
 
     local state_file REPLY
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
     [[ -f "${state_file}" ]] || return 0
 
@@ -540,14 +527,14 @@ If a disable-for deadline has passed, restores the charge limit and clears the t
     fi
 
     local backend
-    if ! h-battery-charge-limit-backend ; then
+    if ! h-battery-charge-backend ; then
         return 0
     fi
     backend="${REPLY}"
 
     if [[ "${backend}" == "native" ]] ; then
         local helper
-        h-battery-charge-limit-helper @RET
+        h-battery-charge-helper @RET
         helper="${REPLY}"
 
         local raw
@@ -560,34 +547,34 @@ If a disable-for deadline has passed, restores the charge limit and clears the t
         #: If the user already re-enabled a limit manually in System Settings,
         #: keep their chosen limit rather than clobbering it.
         if [[ "${st[mcl_state]:-0}" != "1" ]] ; then
-            ecgray "$0: disable-for expired; restoring ${restore_limit}% limit"
-            h-battery-charge-limit-native-enable "${restore_limit}" @RET
+            ecgray "$0: full-for expired; restoring ${restore_limit}% limit"
+            h-battery-charge-native-limit "${restore_limit}" @RET
         else
-            ecgray "$0: disable-for expired; limit already enabled (${st[mcl_limit]}%)"
+            ecgray "$0: full-for expired; limit already enabled (${st[mcl_limit]}%)"
         fi
 
         if [[ "${restore_obc}" == "1" ]] ; then
             "${helper}" obc-enable || true
         fi
     else
-        ecgray "$0: disable-for expired; restoring SMC limit"
-        h-battery-charge-limit-smc-enable @RET
+        ecgray "$0: full-for expired; restoring SMC limit"
+        h-battery-charge-smc-limit @RET
     fi
 
-    h-battery-charge-limit-timer-cancel
+    h-battery-charge-timer-cancel
 }
 
-function battery-charge-limit-restore-status {
-    : "usage: battery-charge-limit-restore-status
-Reconciles any expired disable-for timer; on legacy SMC Macs, also reapplies the saved Redis state."
+function battery-charge-restore-status {
+    : "usage: battery-charge-restore-status
+Reconciles any expired full-for timer; on legacy SMC Macs, also reapplies the saved Redis state."
     isDarwin || return 0
 
     local state_file REPLY
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
 
     if [[ -f "${state_file}" ]] ; then
-        battery-charge-limit-reconcile
+        battery-charge-reconcile
         return $?
     fi
 
@@ -600,7 +587,7 @@ Reconciles any expired disable-for timer; on legacy SMC Macs, also reapplies the
     fi
 
     local backend
-    if ! h-battery-charge-limit-backend ; then
+    if ! h-battery-charge-backend ; then
         return 0
     fi
     backend="${REPLY}"
@@ -614,22 +601,22 @@ Reconciles any expired disable-for timer; on legacy SMC Macs, also reapplies the
     status_p="$(battery_charge_limit_p_get)" @TRET
 
     if bool "${status_p}" ; then
-        reval-ecgray battery-charge-limit-enable
+        reval-ecgray battery-charge-limit
     else
-        reval-ecgray battery-charge-limit-disable
+        reval-ecgray battery-charge-full
     fi
 }
 
-function battery-charge-limit-status {
-    : "usage: battery-charge-limit-status
-Prints the current battery charge limit state and any active disable-for deadline."
+function battery-charge-status {
+    : "usage: battery-charge-status
+Prints the current battery charge limit state and any active full-for deadline."
     if ! isDarwin ; then
         @NA
         return $?
     fi
 
     local backend REPLY
-    if ! h-battery-charge-limit-backend ; then
+    if ! h-battery-charge-backend ; then
         ecerr "$0: neither native macOS Charge Limit nor ${smc_command} is available"
         return 1
     fi
@@ -637,7 +624,7 @@ Prints the current battery charge limit state and any active disable-for deadlin
 
     local timer_note=""
     local state_file
-    h-battery-charge-limit-state-file
+    h-battery-charge-state-file
     state_file="${REPLY}"
     if [[ -f "${state_file}" ]] ; then
         local -A td=()
@@ -650,7 +637,7 @@ Prints the current battery charge limit state and any active disable-for deadlin
         local until_epoch="${td[until_epoch]:-0}"
         local restore_limit="${td[restore_limit]:-${battery_charge_limit_default}}"
         local until_str
-        until_str="$(h-battery-charge-limit-fmt-epoch "${until_epoch}")"
+        until_str="$(h-battery-charge-fmt-epoch "${until_epoch}")"
         local rem=$(( until_epoch - EPOCHSECONDS ))
         if (( rem > 0 )) ; then
             timer_note="until ${until_str}, $(seconds-fmt-short "${rem}") left; restores ${restore_limit}%"
@@ -661,7 +648,7 @@ Prints the current battery charge limit state and any active disable-for deadlin
 
     if [[ "${backend}" == "native" ]] ; then
         local helper
-        h-battery-charge-limit-helper @RET
+        h-battery-charge-helper @RET
         helper="${REPLY}"
 
         local raw
@@ -675,25 +662,25 @@ Prints the current battery charge limit state and any active disable-for deadlin
         case "${st[mcl_state]:-unknown}" in
             1)
                 if [[ -n "${timer_note}" ]] ; then
-                    ec "on (${st[mcl_limit]}%; pending timer ${timer_note})"
+                    ec "limit ${st[mcl_limit]}% (pending timer ${timer_note})"
                 else
-                    ec "on (${st[mcl_limit]}%)"
+                    ec "limit ${st[mcl_limit]}%"
                 fi
                 ;;
             3)
                 if [[ -n "${timer_note}" ]] ; then
-                    ec "off (temporarily until tomorrow 06:00; ${timer_note})"
+                    ec "full (temporarily until tomorrow 06:00; ${timer_note})"
                 else
-                    ec "off (temporarily until tomorrow 06:00)"
+                    ec "full (temporarily until tomorrow 06:00)"
                 fi
                 ;;
             0)
                 if [[ -n "${timer_note}" ]] ; then
-                    ec "off (100%, ${timer_note})"
+                    ec "full (100%, ${timer_note})"
                 elif [[ "${st[obc_state]:-0}" == "1" ]] ; then
-                    ec "off (100%, OBC on)"
+                    ec "full (100%, OBC on)"
                 else
-                    ec "off (100%)"
+                    ec "full (100%)"
                 fi
                 ;;
             *)
@@ -709,13 +696,13 @@ Prints the current battery charge limit state and any active disable-for deadlin
 
         case "${status_raw}" in
             "${smc_charge_limit_status_on}")
-                ec "on"
+                ec "limit 80%"
                 ;;
             "${smc_charge_limit_status_off}")
                 if [[ -n "${timer_note}" ]] ; then
-                    ec "off (${timer_note})"
+                    ec "full (${timer_note})"
                 else
-                    ec "off"
+                    ec "full"
                 fi
                 ;;
             *)
@@ -725,10 +712,10 @@ Prints the current battery charge limit state and any active disable-for deadlin
     fi
 }
 
-aliasfn bls battery-charge-limit-status
-aliasfn ble battery-charge-limit-enable
-aliasfn bld battery-charge-limit-disable
-aliasfn bldf battery-charge-limit-disable-for
+aliasfn bcs battery-charge-status
+aliasfn bcl battery-charge-limit
+aliasfn bcf battery-charge-full
+aliasfn bcff battery-charge-full-for
 ###
 function last-power-AC-get {
   local unplugged_time

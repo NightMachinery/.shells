@@ -44,7 +44,7 @@ function h-hook-unlock {
         karabiner-reset
     fi
 
-    battery-charge-limit-restore-status
+    battery-charge-restore-status
     #: If the laptop's battery dies and we turn it on again, our restart hooks won't run but the limit would be reset.
 
     #: Belt and braces for [agfi:h-hook-wake]. That one runs from
@@ -68,10 +68,10 @@ must tolerate being run again."
     ##
     h-blackout-release
 
-    #: Reconcile any expired [agfi:battery-charge-limit-disable-for] timer on
+    #: Reconcile any expired [agfi:battery-charge-full-for] timer on
     #: wake as belt-and-braces alongside the one-shot LaunchAgent. Fast no-op
     #: (no forks) when no timer file exists.
-    battery-charge-limit-reconcile
+    battery-charge-reconcile
 }
 ##
 function h-hook-audio-output-change {
