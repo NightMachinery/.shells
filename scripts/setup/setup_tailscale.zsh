@@ -166,8 +166,12 @@ function install-tailscale-darwin-cli {
 }
 
 function start-tailscale-darwin-cli {
-    log "starting Tailscale CLI daemon via Homebrew services"
-    as-root brew services start tailscale
+    #: Not `brew services start tailscale': that runs the user-owned Homebrew
+    #: binary as root. tailscaled-hardened-install runs a root-owned copy; it
+    #: lives in the full shell, hence the login zsh.
+    log "starting tailscaled from a root-owned copy (tailscaled-hardened-install)"
+    command zsh -l -c tailscaled-hardened-install \
+        || die "tailscaled-hardened-install failed; see docs/tailscale-setup.md"
 }
 
 function setup-tailscale-darwin {

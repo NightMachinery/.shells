@@ -22,8 +22,9 @@ setup/setup_tailscale.zsh --install-only
 On macOS, the script targets the CLI/headless Homebrew formula, not the GUI
 app. If it finds the `tailscale-app` cask or `/Applications/Tailscale.app`, it
 reports what it found and asks for explicit confirmation before uninstalling or
-removing anything. Then it installs `brew install tailscale`, starts it with
-Homebrew services, and uses the formula's own `tailscale` binary for login and
+removing anything. Then it installs `brew install tailscale`, starts the daemon
+with [agfi:tailscaled-hardened-install] (see "Run tailscaled from a root-owned
+copy" below), and uses the formula's own `tailscale` binary for login and
 status checks so a stale GUI shim does not get mistaken for the CLI install. If
 the GUI remains installed after the confirmation step, the script stops rather
 than installing two macOS Tailscale variants side by side.
@@ -80,7 +81,7 @@ dropping rather than by reporting an error:
   same LAN moved data at about 2.7 MB/s that way. Register it with
   [agfi:tailscale-firewall-allow-darwin], again after every
   `brew upgrade tailscale`. Then restart the daemon
-  (`sudo brew services restart tailscale`): its old socket stays blocked, and
+  (`sudo launchctl kickstart -k system/com.night.tailscaled`): its old socket stays blocked, and
   its log keeps saying "netcheck: UDP is blocked" until then. Confirm with
   `tailscale-firewall-allow-darwin --probe PEER`, which passes only when
   `tailscale ping` finds a direct path. The Developer ID signed Tailscale.app
@@ -101,6 +102,36 @@ dropping rather than by reporting an error:
   bulk copies there, [agfi:mu-rsp-to] finds the LAN route itself (see
   [agfi:h-rsp-lan-route]).
 
+## Run tailscaled from a root-owned copy
+
+`brew services start tailscale` makes launchd run
+`/opt/homebrew/opt/tailscale/bin/tailscaled` as root, but `/opt/homebrew`
+belongs to the user. Anything running as the user can swap that binary and
+get root at the next restart. A plain `brew upgrade` did exactly that, silently:
+a daemon reporting 1.104.2 ran while 1.106.4 sat on disk. Its log also went
+to a user-owned directory, where a planted symlink would redirect root's writes.
+
+[agfi:tailscaled-hardened-install] fixes this. It copies the binary to
+`/usr/local/libexec/tailscaled` (root-owned, re-signed ad hoc, registered with
+the firewall) and runs it from `/Library/LaunchDaemons/com.night.tailscaled.plist`,
+with `ProcessType` Interactive and its log in `/var/log`. It removes Homebrew's
+LaunchDaemon. State stays in `/Library/Tailscale`, so the node keeps its login,
+name and serve config; the restart runs detached, so it survives a Tailscale SSH
+session. Afterwards:
+
+- never use `brew services` for tailscale: it puts back the root job that runs
+  the user-owned binary;
+- re-run it after `brew upgrade tailscale` (`--check` says when the installed
+  copy differs from Homebrew's);
+- restart with `sudo launchctl kickstart -k system/com.night.tailscaled`.
+
+Do not keep Tailscale.app beside it. Both use `/Library/Tailscale`, and one
+Mac ran the App's network extension next to a switched-off Homebrew daemon that
+owned the CLI's socket: `tailscale status` said "stopped" while the tailnet
+worked, and pages that look up the caller's identity answered 503. Moving the
+App to the Trash with Finder also removes its system extension (fully at the
+next reboot).
+
 ## Tailscale SSH sessions run throttled on macOS
 
 Homebrew's `tailscaled` LaunchDaemon sets no `ProcessType`, so launchd gives
@@ -112,6 +143,8 @@ took 20 s to start instead of 4.8 s, which looks like `ssh HOST -t zsh` hanging.
 reloads the daemon, detached so it survives being run over Tailscale SSH.
 Re-run it after `brew services restart tailscale` or an upgrade, which rewrite
 the plist; `--check` shows the state.
+The hardened install above sets `ProcessType` itself, so this is only for a
+daemon still run by Homebrew.
 
 ## Android internet failures: separate DNS from connectivity
 
