@@ -19,6 +19,8 @@
 //   night-askpass-touchid setup                store the sudo password (hidden prompt)
 //   night-askpass-touchid remove               delete the stored password
 //   night-askpass-touchid check                print the safety checks, no Touch ID
+//   night-askpass-touchid verify               whether the stored password is still
+//                                              the account's; prints no secret
 //
 // The password is a generic password in the login keychain (service
 // `night-askpass-sudo`), whose access list trusts only this binary (by its
@@ -461,6 +463,22 @@ case "remove":
         warn("removing failed: \(statusText(status))"); exit(1)
     }
     print(status == errSecItemNotFound ? "nothing stored" : "removed")
+#if !NIGHT_ASKPASS_TEST
+case "verify":
+    // Says only whether the stored password is the account's, so it needs no
+    // Touch ID. It goes stale when the login password changes, and setup with
+    // a pam_tid sudo once stored passwords nobody had checked.
+    guard itemExists(keychain: keychain) else { print("no password stored"); exit(2) }
+    let (stored, status) = readPassword(keychain: keychain)
+    guard let stored = stored else {
+        print("cannot read the stored password: \(statusText(status)) (run setup from \(installedPath))")
+        exit(3)
+    }
+    guard passwordAccepted(stored) else {
+        print("the stored password is wrong (run setup)"); exit(1)
+    }
+    print("the stored password is correct")
+#endif
 case "check":
     let checks = runChecks()
     print("parent is \(sudoPath): \(checks.parentIsSudo)")

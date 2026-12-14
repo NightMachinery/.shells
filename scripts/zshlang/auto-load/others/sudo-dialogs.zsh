@@ -133,3 +133,35 @@ libexec=/usr/local/libexec
     }
 }
 ##
+
+function night-sudo-dialogs-doctor {
+    #: Report whether the sudo dialogs are installed and current, and whether
+    #: the stored password still is the account's. Needs no root and no Touch
+    #: ID, and shows no dialog.
+    #:
+    #: The password check is the helper's =verify=, which reads the stored
+    #: password and checks it against Open Directory, printing only the
+    #: verdict. It runs only when the installed helper is current: an older
+    #: one does not know =verify= and would take it for a sudo prompt.
+    #:
+    #: Exit status: 0 when everything is fine.
+    #: Usage: night-sudo-dialogs-doctor
+    ##
+    local helper=/usr/local/libexec/night-askpass-touchid ok=y
+    if night-sudo-dialogs-install --check ; then
+        ecgray "$0: installed copies are current"
+    else
+        ecerr "$0: run night-sudo-dialogs-install"
+        return 1
+    fi
+    local verdict
+    verdict="$("${helper}" verify 2>&1)" || ok=''
+    if [[ -n "${ok}" ]] ; then
+        ecgray "$0: ${verdict}"
+    else
+        ecerr "$0: ${verdict}"
+        ecerr "$0: fix with: ${helper} setup"
+    fi
+    [[ -n "${ok}" ]]
+}
+##

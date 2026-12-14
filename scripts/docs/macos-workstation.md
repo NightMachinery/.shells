@@ -82,7 +82,11 @@ it in the login keychain (service
 identified by its code hash, so a rebuilt binary (after a source or compiler
 change) needs it stored again. Without a terminal the installer only says to
 run `setup`. `remove` deletes the stored password; `check` prints the
-helper's safety checks.
+helper's safety checks; `verify` says whether the stored password is still the account's.
+
+[agfi:night-sudo-dialogs-doctor] checks both at once, with no root, Touch ID or
+dialog: that the installed copies are current, and that the stored password
+is correct. Run it after changing your login password.
 
 These dialogs are owner interactions; do not invoke them during unattended
 setup. Touch ID for sudo in a terminal is a separate mechanism,
