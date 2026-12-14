@@ -88,6 +88,15 @@ These dialogs are owner interactions; do not invoke them during unattended
 setup. Touch ID for sudo in a terminal is a separate mechanism,
 [agfi:sudo-patch-touchid-darwin] (PAM's `pam_tid`).
 
+Why store the password at all, when `pam_tid` needs none? An askpass must hand
+sudo the password itself; it cannot answer "Touch ID passed". And `pam_tid`'s
+own sheet does not show the command being run, which is the point when an
+agent is the one asking. The stored password buys that sheet.
+
+`pam_tid` also means setup cannot check the password with `sudo -S -v`: sudo
+would accept a Touch ID and never read it, storing a typo. Setup checks it
+against the account in Open Directory instead.
+
 ## Hide desktop icons
 
 On macOS 14 or later, run [agfi:finder-hide-desktop-icons]. It hides icons on

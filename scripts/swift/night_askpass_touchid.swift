@@ -34,6 +34,7 @@
 import Darwin
 import Foundation
 import LocalAuthentication
+import OpenDirectory
 import Security
 
 let installedPath = "/usr/local/libexec/night-askpass-touchid"
@@ -333,19 +334,21 @@ func readSecret(_ prompt: String) -> String? {
 }
 
 #if !NIGHT_ASKPASS_TEST
-/// Checks the password with sudo itself (on stdin, never argv), so a typo is
-/// not stored.
-func sudoAccepts(_ password: String) -> Bool {
-    let sudo = Process()
-    sudo.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-    sudo.arguments = ["-S", "-k", "-v", "-p", ""]
-    let input = Pipe()
-    sudo.standardInput = input
-    do { try sudo.run() } catch { return false }
-    input.fileHandleForWriting.write(Data((password + "\n").utf8))
-    try? input.fileHandleForWriting.close()
-    sudo.waitUntilExit()
-    return sudo.terminationStatus == 0
+/// Checks the password against this account in Open Directory, which is what
+/// sudo's pam_opendirectory asks too. Not with sudo itself: a sudo PAM stack
+/// with pam_tid accepts a Touch ID instead and never reads the password, so a
+/// typo would have been stored. In process, so the password is never in argv.
+func passwordAccepted(_ password: String) -> Bool {
+    do {
+        let node = try ODNode(session: ODSession.default(),
+                              type: ODNodeType(kODNodeTypeAuthentication))
+        let record = try node.record(withRecordType: kODRecordTypeUsers,
+                                     name: currentUser(), attributes: nil)
+        try record.verifyPassword(password)
+        return true
+    } catch {
+        return false
+    }
 }
 #endif
 
@@ -430,16 +433,16 @@ case "setup":
     let password = ProcessInfo.processInfo.environment["TEST_PASSWORD"] ?? ""
     #else
     if args.contains("--no-verify") { verify = false }
-    // Ask once and let sudo judge it, asking again until it accepts: sudo is
-    // a better typo check than a second entry. Only --no-verify, which has no
+    // Ask once and check it against the account, asking again until it is
+    // right: a better typo check than a second entry. Only --no-verify, which has no
     // such check, asks twice. An empty entry or end of input gives up.
     var password = ""
     while true {
         guard let entry = readSecret("sudo password to store (empty to cancel): "),
               !entry.isEmpty else { warn("nothing stored"); exit(1) }
         if verify {
-            if sudoAccepts(entry) { password = entry; break }
-            warn("sudo rejected that password; try again")
+            if passwordAccepted(entry) { password = entry; break }
+            warn("that is not this account's password; try again")
         } else {
             guard let again = readSecret("again: ") else { warn("nothing stored"); exit(1) }
             if entry == again { password = entry; break }
