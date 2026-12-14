@@ -67,6 +67,11 @@ Idempotent -- macOS fires several wake events per wake, and every consumer here
 must tolerate being run again."
     ##
     h-blackout-release
+
+    #: Reconcile any expired [agfi:battery-charge-limit-disable-for] timer on
+    #: wake as belt-and-braces alongside the one-shot LaunchAgent. Fast no-op
+    #: (no forks) when no timer file exists.
+    battery-charge-limit-reconcile
 }
 ##
 function h-hook-audio-output-change {
