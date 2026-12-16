@@ -129,4 +129,12 @@ Bot API through [agfi:org2tlg2]. The Telethon send was answered with
 
 ## Copied message cleanup
 
-`tlg-strip-metadata` removes Telegram Desktop copied-message prefixes such as `[6/11/2026  12:50] Name: ` from each line, preserving only the message body. It accepts args, stdin, or the clipboard, and copies the result when run interactively.
+[agfi:tlg-strip-metadata] strips Telegram Desktop headers with the year first
+or last, such as `[2026/06/11 12:50] Name:` or `[6/11/2026  12:50] Name:`.
+It removes the sender and any `in reply to` label, keeping quoted lines and
+the rest of the message.
+
+Run `tlg-strip-metadata` to clean the clipboard, or pass text as arguments
+or on stdin. With terminal output, it copies the cleaned text before
+reshaping right-to-left text for display. Pipe the output to another command
+to leave the clipboard unchanged.

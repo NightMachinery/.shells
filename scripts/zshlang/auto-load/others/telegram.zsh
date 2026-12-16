@@ -302,7 +302,10 @@ function tlg-file-captioned {
 ##
 function tlg-strip-metadata {
     in-or-args "$@" |
-        perl -CSD -pe 's/^\[\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}\]\s+[^:\r\n]+:\s*//;' |
+        command perl -CSD -pe 's{
+            ^\[ (?: \d{4}/\d{1,2}/\d{1,2} | \d{1,2}/\d{1,2}/\d{4} )
+            \s+ \d{1,2}:\d{2} \] \s+ [^:\r\n]+ : \s*
+        }{}x;' |
         cat-copy-rtl-if-tty
 }
 aliasfn tlg-clean-copied tlg-strip-metadata

@@ -119,6 +119,12 @@ App-toggle hotkeys can name one app or an ordered list of running-app
 fallbacks; they toggle the first running candidate and never launch one. The
 Telegram hotkey prefers Purple Telegram, then standard Telegram.
 
+* Telegram clipboard cleanup
+
+Copy messages in Telegram Desktop and run [agfi:tlg-strip-metadata] to
+remove timestamps and sender names from the clipboard. See
+[[NIGHTDIR:docs/telegram.md][supported formats and reply handling]].
+
 * Maccy image export
 
 [agfi:maccy-paste-images] saves recent PNG and TIFF items from Maccy's
