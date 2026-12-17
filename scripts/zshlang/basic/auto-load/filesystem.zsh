@@ -70,7 +70,11 @@ function dir-rmprefix() {
 }
 ##
 function cdd {
-    local d="${1:-$HOME}"
+    local d="${1}"
+    if test -z "${d}" ; then
+        d="$(pbpaste)" @TRET
+    fi
+    assert-args d @RET
 
     cd-file "$(path-unabbrev "$d")"
 }
