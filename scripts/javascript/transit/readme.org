@@ -1193,8 +1193,10 @@ so on its own header. The check prints how much room is left, so the next
 profile added can be budgeted rather than discovered.
 
 The start time is either *now*, which moves with the clock, or a moment the
-reader picked. With a picked moment every row is labelled *planned*, because
-there is no live data for a train that has not been dispatched yet.
+reader picked. Scroll the controls sideways to jump to the next =08:00=
+or =18:30= in the configured time zone. A picked time fixes the countdown
+reference for the chips and rows. Phones also show departure times in
+that view and for departures at least an hour away.
 
 A row is marked =live= or =planned=, and =planned= explains itself differently
 either side of an hour: inside it the operator has not started reporting that

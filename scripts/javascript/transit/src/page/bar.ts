@@ -68,7 +68,7 @@ function localInputValue(epochMs: number, timezone: string): string {
 }
 
 /**
- * The next occurrence of a wall-clock hour, in the configured zone.
+ * The next occurrence of a quarter-hour, in the configured zone.
  *
  * Implemented by stepping quarter-hours rather than by constructing a date in
  * another zone, which cannot be done from a plain `Date` without either a
@@ -76,7 +76,7 @@ function localInputValue(epochMs: number, timezone: string): string {
  * boundary. Stepping and formatting asks the platform the question it can
  * actually answer.
  */
-function nextWallClock(fromMs: number, hour: number, timezone: string): number {
+function nextWallClock(fromMs: number, time: string, timezone: string): number {
   const step = 15 * 60_000;
   let candidate = Math.ceil(fromMs / step) * step;
   for (let index = 0; index < 4 * 24 * 2; index += 1) {
@@ -86,7 +86,7 @@ function nextWallClock(fromMs: number, hour: number, timezone: string): number {
       hour12: false,
       timeZone: timezone,
     }).format(new Date(candidate));
-    if (formatted === `${String(hour).padStart(2, '0')}:00`) return candidate;
+    if (formatted === time) return candidate;
     candidate += step;
   }
   return fromMs;
@@ -222,7 +222,8 @@ function buildChip(bar: BarView, index: number): ChipEntry {
     write: () => undefined,
   };
   entry.write = (): void => {
-    setText(entry.when, entry.next === undefined ? '-' : `${minutesUntil(entry.next.realtime, Date.now())}'`);
+    const reference = bar.context.state.startMode === 'picked' ? bar.context.now : Date.now();
+    setText(entry.when, entry.next === undefined ? '-' : `${minutesUntil(entry.next.realtime, reference)}'`);
   };
   // A tap jumps to the board, so the tip opens on hover and on a long press
   // rather than on a tap: taking the tap for an explanation would break the
@@ -384,7 +385,7 @@ function updateStart(bar: BarView, context: BarContext): void {
     const value = localInputValue(startMs, timezone);
     if (bar.start.input.value !== value) bar.start.input.value = value;
   }
-  const min = localInputValue(context.now, timezone);
+  const min = localInputValue(Date.now(), timezone);
   if (bar.start.input.min !== min) bar.start.input.min = min;
   setPresent(bar.start.wrap, bar.start.note, picked);
   if (picked) setTime(bar.start.noteTime, startMs, context.now, timezone);
@@ -493,17 +494,18 @@ function createBar(context: BarContext): BarView {
   startNow.addEventListener('click', () => bar.context.onStart('now', Date.now()));
   input.addEventListener('change', () => {
     const value = Date.parse(input.value);
-    if (Number.isFinite(value)) bar.context.onStart('picked', Math.max(value, bar.context.now));
+    if (Number.isFinite(value)) bar.context.onStart('picked', Math.max(value, Date.now()));
   });
   const nudges: Array<[string, () => number]> = [
     ['-15', () => startOf(bar) - 15 * 60_000],
     ['+15', () => startOf(bar) + 15 * 60_000],
     ['+1 h', () => startOf(bar) + 60 * 60_000],
-    ['08:00', () => nextWallClock(bar.context.now, 8, bar.context.config.defaults.timezone)],
+    ['08:00', () => nextWallClock(Date.now(), '08:00', bar.context.config.defaults.timezone)],
+    ['18:30', () => nextWallClock(Date.now(), '18:30', bar.context.config.defaults.timezone)],
   ];
   for (const [label, compute] of nudges) {
     const nudge = button('start-nudge', label);
-    nudge.addEventListener('click', () => bar.context.onStart('picked', Math.max(compute(), bar.context.now)));
+    nudge.addEventListener('click', () => bar.context.onStart('picked', Math.max(compute(), Date.now())));
     startWrap.append(nudge);
   }
   // Appended after the nudges so it stays the last thing in the row.

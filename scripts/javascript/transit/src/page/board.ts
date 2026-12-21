@@ -373,7 +373,7 @@ function routeAnchor(handoff: RouteHandoff, className: string, text?: string): H
 /** How long ago this row's journey was worked out, or zero when it is this run's. */
 function carriedAge(dep: Departure, context: BoardContext): number {
   const plannedAt = context.routes?.plannedAt?.get(rowKey(dep));
-  return plannedAt === undefined ? 0 : Math.max(0, context.now - plannedAt);
+  return plannedAt === undefined ? 0 : Math.max(0, Date.now() - plannedAt);
 }
 
 function renderRoute(dep: Departure, board: Board, context: BoardContext, usual: Map<string, string>): HTMLElement {
@@ -899,7 +899,7 @@ function renderRow(dep: Departure, board: Board, columns: Columns, context: Boar
   // goes through `fitCountdown` for the same reason the first draw does: a
   // countdown that crosses the hour changes length as well as value, and a
   // class set once at render would be the wrong class a minute later.
-  context.ticks.push(() => {
+  if (!context.planned) context.ticks.push(() => {
     fitCountdown(minutes, countdownLabel(dep.realtime, Date.now()));
   });
   row.append(minutes);
@@ -921,7 +921,8 @@ function renderRow(dep: Departure, board: Board, columns: Columns, context: Boar
   // clock time is on the sheet with everything else. On a wider screen the line
   // is free, so it is always drawn there and the rows stay aligned.
   const notable = dep.delayMin !== 0 || dep.cancelled || dep.sev;
-  if (!columns.terseTimes || notable) meta.append(timeGroup(dep, context));
+  // In a future window a countdown alone makes it hard to find a clock time.
+  if (!columns.terseTimes || notable || context.planned || minutesUntil(dep.realtime, context.now) >= 60) meta.append(timeGroup(dep, context));
   if (dep.sev) meta.append(el('span', 'flag sev', 'SEV'));
   if (dep.cancelled) meta.append(el('span', 'flag cancelled-flag', 'cancelled'));
   // On the row and not only in the sheet. This board keeps only the departures

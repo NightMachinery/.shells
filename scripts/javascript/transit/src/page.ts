@@ -403,13 +403,17 @@ async function refreshProfile(profileKey: string, force = false, reask = false):
   if (profile === undefined) return;
 
   const startMs = startInstant();
+  const { startMode, horizonMinutes } = state;
+  // A slow prefetch must not replace the evening the reader just selected.
+  const current = () => state.startMode === startMode && state.horizonMinutes === horizonMinutes &&
+    (startMode === 'now' || startMs === state.startMs);
   const existing = state.data.get(profileKey);
   if (
     !force &&
     existing !== undefined &&
     Date.now() - existing.fetchedAtMs < STALE_MS &&
-    existing.horizonMinutes === state.horizonMinutes &&
-    (state.startMode === 'now' || existing.startMs === startMs)
+    existing.horizonMinutes === horizonMinutes &&
+    (startMode === 'now' ? Math.abs(existing.startMs - startMs) < STALE_MS : existing.startMs === startMs)
   ) {
     return;
   }
@@ -427,7 +431,7 @@ async function refreshProfile(profileKey: string, force = false, reask = false):
       startMs,
       horizonMinutes: state.horizonMinutes,
       onStatus: (index, status) => {
-        setStatus(profileKey, index, status);
+        if (current()) setStatus(profileKey, index, status);
         if (profileKey === state.profileKey) render();
       },
       // Not gated on this fetch's profile. The lookups are configured by
@@ -439,6 +443,7 @@ async function refreshProfile(profileKey: string, force = false, reask = false):
       // cheap: every unchanged board keeps its DOM.
       onCallsLoaded: () => render(),
     });
+    if (!current()) return;
     const data: ProfileData = {
       boards: result.boards,
       fetchedAtMs: Date.now(),
@@ -472,12 +477,14 @@ async function refreshProfile(profileKey: string, force = false, reask = false):
       visiblePlan = replanProfile(profileKey, profile, result.boards, startMs);
     } else {
       const wait = visiblePlan;
-      void wait.then(() => replanProfile(profileKey, profile, result.boards, startMs));
+      void wait.then(() => {
+        if (current() && state.data.get(profileKey) === data) return replanProfile(profileKey, profile, result.boards, startMs);
+      });
     }
   } catch (error) {
     // The last good boards stay on screen; the bar says the refresh failed and
     // the age keeps counting up, which together are more useful than a blank.
-    if (profileKey === state.profileKey) state.lastError = error instanceof Error ? error.message : String(error);
+    if (current() && profileKey === state.profileKey) state.lastError = error instanceof Error ? error.message : String(error);
   } finally {
     state.inFlight -= 1;
     render();
