@@ -161,6 +161,11 @@ For a direct commute, set `arrive_at` to a stop on the destination profile.
 The page can then show the matched ride and final walk while the planner
 searches the other boards.
 
+The page checks the full timetable even within the first three hours.
+A successful live response can skip straight to overnight departures.
+Tap a row to check its source and whether the time is live or scheduled.
+If the timetable fails, the page still shows the available live rows.
+
 ## The commute view
 
 A departure board says when vehicles leave. At a stop served by four lines that

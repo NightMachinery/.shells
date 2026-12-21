@@ -22,8 +22,8 @@ import type { BoardStatus, ExportedBoard, ExportedConfig, ExportedProfile } from
  * busy interchange returns about forty minutes per request. Asking it for
  * twelve or twenty-four hours would mean dozens of round trips for data that is
  * pure timetable that far out anyway: nothing is delayed by a known amount ten
- * hours in advance. Inside this window the answer is live and worth the pages;
- * beyond it the timetable source answers the whole remainder in one request.
+ * hours in advance. The timetable covers the whole window, since even a successful
+ * realtime response can skip hours of departures.
  */
 export const REALTIME_HORIZON_MINUTES = 180;
 
@@ -80,7 +80,7 @@ function copies(rows: Departure[]): Departure[] {
 export interface Backends {
   /** Realtime first, timetable as a fallback, for the near window. */
   live: Backend;
-  /** Timetable only, for everything past the realtime horizon. */
+  /** Timetable for the full window, including holes in the live answer. */
   timetable: Backend;
   outcomes: ReadonlyMap<string, { backend: string }>;
 }
@@ -139,8 +139,7 @@ export function stopTagOf(stop: string, labels?: Record<string, string>): string
 /**
  * The identity of one scheduled vehicle, for stitching two sources together.
  *
- * The seam between the live window and the timetable window is where the same
- * departure can arrive twice, once from each source, and the two copies will
+ * The same departure can arrive twice, once from each source. The copies will
  * not be byte-identical: one carries a delay and the other does not. Matching
  * on the *planned* minute is what makes them the same row, since that is the
  * one field a timetable and a live feed must agree on.
@@ -257,19 +256,12 @@ async function timetableRows(
   return rows;
 }
 
-/**
- * One stop's departures across the whole requested window, from one source or
- * two. The live source answers the near part and the timetable source answers
- * the rest; the two are stitched with the live copy winning, because where they
- * disagree the live one is the one that knows about today.
- */
-async function stopDepartures(
+async function liveRows(
   backends: Backends,
   stop: string,
   window: { fromMs: number; toMs: number },
-  board: BoardConfig,
+  modes: BoardConfig['modes'],
 ): Promise<Departure[]> {
-  const modes = board.modes;
   const call = modes === undefined ? undefined : { transportTypes: modes };
   const liveEnd = Math.min(window.toMs, window.fromMs + REALTIME_HORIZON_MINUTES * 60_000);
   // Keyed by what is being asked, not by who is asking. Two boards at the same
@@ -286,21 +278,34 @@ async function stopDepartures(
     ),
   );
   notePlatforms(live);
-  if (window.toMs <= liveEnd) return live;
+  return live;
+}
 
-  let later: Departure[] = [];
+// MVG can return a few imminent departures followed by rows after midnight.
+// That passes its paging horizon check even when hours in between are missing.
+// Use the same full-window timetable as platform and arrival lookups. Keep
+// MVG's copy of every matching run, including delays and cancellations.
+export async function stopDepartures(
+  backends: Backends,
+  stop: string,
+  window: { fromMs: number; toMs: number },
+  board: BoardConfig,
+): Promise<Departure[]> {
+  const live = await liveRows(backends, stop, window, board.modes);
+  // On primary failure the chain already fetched the near timetable.
+  const fallback = live.length > 0 && live.every((row) => row.backend === backends.timetable.name);
+  const fromMs = window.fromMs + (fallback ? REALTIME_HORIZON_MINUTES * 60_000 : 0);
+  if (fromMs >= window.toMs) return live;
+
+  let timetable: Departure[];
   try {
-    later = copies(await timetableRows(backends.timetable, stop, { fromMs: liveEnd, toMs: window.toMs }, modes));
+    timetable = await timetableRows(backends.timetable, stop, { fromMs, toMs: window.toMs }, board.modes);
   } catch {
-    // A long horizon that cannot be filled is still a usable board: the near
-    // window is the part anyone acts on.
     return live;
   }
   const seen = new Set(live.map(seamKey));
-  const merged = [...live];
-  for (const row of later) if (!seen.has(seamKey(row))) merged.push(row);
-  merged.sort((a, b) => a.realtime - b.realtime);
-  return merged;
+  for (const row of timetable) if (!seen.has(seamKey(row))) live.push({ ...row });
+  return live.sort((a, b) => a.realtime - b.realtime);
 }
 
 /**
@@ -433,7 +438,7 @@ export async function fetchProfile(options: FetchProfileOptions): Promise<FetchP
     const farWindow = { fromMs: window.fromMs, toMs: reachThroughMs };
     const liveWindow = { fromMs: window.fromMs, toMs: Math.min(reachThroughMs, window.fromMs + REALTIME_HORIZON_MINUTES * 60_000) };
     const answer = Promise.all([
-      stopDepartures(backends, far, liveWindow, { title: '', stops: [far], walkMinutes: 0 }).catch((): Departure[] => []),
+      liveRows(backends, far, liveWindow, undefined).catch((): Departure[] => []),
       timetableRows(backends.timetable, far, farWindow, undefined).catch((): Departure[] => []),
     ]);
     farAnswers.set(far, answer);
@@ -536,8 +541,10 @@ export async function fetchProfile(options: FetchProfileOptions): Promise<FetchP
         }
       }
 
-      const names = new Set<string>();
-      for (const stop of boardConfig.stops) names.add(backends.outcomes.get(stop)?.backend ?? config.defaults.backend);
+      const names = new Set(departures.map((row) => row.backend));
+      if (names.size === 0) {
+        for (const stop of boardConfig.stops) names.add(backends.outcomes.get(stop)?.backend ?? config.defaults.backend);
+      }
       for (const name of names) used.add(name);
       const board: Board = {
         title: boardConfig.title,
