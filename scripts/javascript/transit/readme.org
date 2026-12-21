@@ -1216,6 +1216,11 @@ say =commute = true=. The bar gains a destination picker listing the configured
 places, remembered per profile, and each planned row gains a journey slot: where
 to get off the first leg, the short chain after it, and the arrival time.
 
+A board with =arrive_at= and no change can show a direct journey as soon
+as the timetable identifies the same vehicle at both stops. The selected
+destination must include the arrival stop as a target. Its configured walk
+completes the journey. Other departures still use the planner.
+
 The slot is worth a column only because of the comparison it makes possible. The
 exit stop a line usually uses is computed from the board's own rows rather than
 configured, and a row whose best exit differs from that usual one is marked, so

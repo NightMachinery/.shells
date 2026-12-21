@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { planJobs } from '../src/page/commute.ts';
-import type { Board } from '../src/model.ts';
+import { directRoutes, planJobs, planProfile, rowKey } from '../src/page/commute.ts';
+import type { Board, Departure } from '../src/model.ts';
 import type { ExportedBoard, ExportedConfig, ExportedProfile } from '../src/page/types.ts';
 
 // Which boards a planning run searches for. The case under test is the page
@@ -70,5 +70,47 @@ describe('planJobs', () => {
       onlyIndexes: new Set([1, 3]),
     });
     expect(jobs.map((job) => job.index)).toEqual([3]);
+  });
+});
+
+describe('direct commute from a matched arrival', () => {
+  const start = Date.UTC(2026, 0, 1, 17, 30);
+  const dep: Departure = {
+    line: '9', mode: 'BUS', destination: 'Terminus', stop: STOP,
+    planned: start, realtime: start, delayMin: 0, cancelled: false, sev: false,
+    platform: null, direction: 'R', backend: 'mvg', realtimeKnown: false,
+    arrival: { at: start + 15 * 60_000, realtimeKnown: false },
+  };
+  const ride: Board = { ...board('bus'), departures: [dep], arriveAt: { stop: PLACE_STOP, label: 'Park' } };
+  const job = {
+    board: ride, index: 0, stop: STOP, destinationKey: 'there',
+    targets: [{ name: 'There', place: { id: PLACE_STOP }, walkMinutes: 5 }],
+  };
+
+  test('adds the configured final walk to the same vehicle’s arrival', () => {
+    const row = directRoutes(job)?.rows.get(rowKey(dep));
+    expect(row?.best?.arrival).toBe(start + 20 * 60_000);
+    expect(row?.best?.legs.map((leg) => leg.kind)).toEqual(['transit', 'walk']);
+    expect(row?.best?.exitStopName).toBe('Park');
+  });
+
+  test('does not infer rides for other targets, transfers, missing times or cancellations', () => {
+    expect(directRoutes({ ...job, targets: [] })).toBeNull();
+    expect(directRoutes({ ...job, board: { ...ride, connection: {
+      stop: STOP, lines: ['2'], rideMinutes: 5, transferMinutes: 3,
+    } } })).toBeNull();
+    for (const change of [{ arrival: null }, { cancelled: true }, { arrival: { at: start, realtimeKnown: false } }]) {
+      expect(directRoutes({ ...job, board: { ...ride, departures: [{ ...dep, ...change }] } })).toBeNull();
+    }
+  });
+
+  test('a direct journey to the stop needs no external planner or walk', async () => {
+    const routes = await planProfile({
+      config: CONFIG, profileKey: PROFILE.key, profile: PROFILE, boards: [ride],
+      destinationKey: 'there', startMs: start,
+    });
+    const row = routes?.boards.get(0)?.rows.get(rowKey(dep));
+    expect(row?.best?.legs.length).toBe(1);
+    expect(row?.best?.arrival).toBe(dep.arrival?.at);
   });
 });

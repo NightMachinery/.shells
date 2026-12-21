@@ -27,7 +27,7 @@ import type { Board, Message } from './model.ts';
 import { renderBar, HORIZONS } from './page/bar.ts';
 import { boardChrome, closeFilters, renderBoard, viewOf, type BoardContext } from './page/board.ts';
 import { callsVersion } from './page/calls.ts';
-import { cachedRoutes, destinationNameOf } from './page/commute.ts';
+import { cachedRoutes, destinationNameOf, directRoutes, mergeBoardRoutes, planJobs } from './page/commute.ts';
 import { createSwitchingSource, type SwitchingSource } from './page/source.ts';
 import { el, selectionInsideBoards, syncChildren } from './page/dom.ts';
 import { idbGet, idbSet, STORE_BOARDS } from './page/idb.ts';
@@ -123,7 +123,7 @@ function boardSignature(board: Board, context: BoardContext, view: string): stri
   const departures = board.departures
     .map(
       (dep) =>
-        `${dep.stop}|${dep.line}|${dep.planned}|${dep.realtime}|${dep.delayMin}|${dep.cancelled ? 1 : 0}|${dep.platform ?? ''}|${dep.destination}|${dep.realtimeKnown ? 1 : 0}|${dep.sev ? 1 : 0}|${dep.direction}`,
+        `${dep.stop}|${dep.line}|${dep.planned}|${dep.realtime}|${dep.delayMin}|${dep.cancelled ? 1 : 0}|${dep.platform ?? ''}|${dep.destination}|${dep.realtimeKnown ? 1 : 0}|${dep.sev ? 1 : 0}|${dep.direction}|${dep.arrival?.at ?? ''}`,
     )
     .join(';');
   const status = context.status;
@@ -226,6 +226,9 @@ function cacheKey(profileKey: string): string {
 async function loadCached(profileKey: string): Promise<void> {
   const cached = await idbGet<ProfileData>(STORE_BOARDS, cacheKey(profileKey));
   if (cached === null) return;
+  const profile = state.config?.profiles.find((item) => item.key === profileKey);
+  if (!profile || profile.boards.length !== cached.boards.length ||
+      profile.boards.some((board, index) => board.title !== cached.boards[index]?.title)) return;
   // Only useful while nothing fresher has arrived; a fetch that finished first
   // is by definition better than a cache written before it.
   if (state.data.has(profileKey)) return;
@@ -687,11 +690,22 @@ function render(): void {
     const barBackend = backendsUsed.length === 1 ? (backendsUsed[0] ?? '') : '';
     const routes = state.routes.get(profileKey);
     const exported = config.profiles.find((entry) => entry.key === profileKey);
+    // Display matched rides with the departures, even while other boards
+    // are still waiting for the remote journey search.
+    const jobs = exported && boards.some((b) => b.arriveAt)
+      ? planJobs({ config, profile: exported, boards, destinationKey: state.destinationKey }) : [];
     boards.forEach((board, index) => {
       // A board may fix where its journeys end, and then the picker does not
       // apply to it and the board says where it is going itself.
       const fixed = exported?.boards[index]?.destination ?? null;
       const destinationKey = fixed ?? state.destinationKey;
+      const job = jobs.find((entry) => entry.index === index);
+      const direct = job && directRoutes(job);
+      const searched = routes?.boards.get(index);
+      const matched = searched?.destinationKey === destinationKey ? searched : undefined;
+      const boardRoutes = direct && matched
+        ? mergeBoardRoutes(matched, direct, data?.fetchedAtMs ?? Date.now())
+        : direct ?? matched;
       const context: BoardContext = {
         profileKey,
         index,
@@ -710,13 +724,14 @@ function render(): void {
           render();
           replanVisible();
         },
-        ...(routes?.boards.get(index) === undefined ? {} : { routes: routes.boards.get(index) }),
-        routesStale: routes !== undefined && routes.stale,
-        routesAt: routes?.at ?? null,
+        ...(boardRoutes ? { routes: boardRoutes } : {}),
+        routesStale: !direct && routes !== undefined && routes.stale,
+        routesAt: (direct ? data?.fetchedAtMs : routes?.at) ?? null,
         destinationName: destinationNameOf(config, destinationKey),
         destinationKey: destinationKey ?? '',
         destinationFixed: fixed !== null,
-        planning: planningFor(profileKey, index, boards),
+        planning: direct && board.departures.every((dep) => dep.cancelled || dep.arrival)
+          ? null : planningFor(profileKey, index, boards),
         walkWeight: state.walkWeight,
         onWalkWeight: (value) => {
           if (value === state.walkWeight) return;
@@ -726,7 +741,7 @@ function render(): void {
         },
         ticks: [],
       };
-      const signature = boardSignature(board, context, boardChrome(profileKey, board, routes?.boards.has(index) === true));
+      const signature = boardSignature(board, context, boardChrome(profileKey, board, boardRoutes !== undefined));
       const id = `${profileKey}|${index}|${board.title}`;
       const drawn = renderedBoards.get(id);
       if (drawn !== undefined && drawn.signature === signature) {

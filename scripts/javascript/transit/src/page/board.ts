@@ -286,7 +286,9 @@ function columnsOf(board: Board, routes: BoardRoutes | undefined): Columns {
     // question somebody asked for by name.
     connection: board.connection !== undefined && !(route && narrowViewport()),
     route,
-    arrival: board.arriveAt !== undefined,
+    // With a journey on a phone, keep the stop time in the sheet. Two
+    // adjacent arrivals (stop and doorstep) are easy to mistake for each other.
+    arrival: board.arriveAt !== undefined && !(route && narrowViewport()),
     terseTimes: narrowViewport(),
     stop: board.stops.length > 1,
   };
@@ -1392,6 +1394,7 @@ export function closeFilters(): void {
 
 export function renderBoard(board: Board, context: BoardContext): HTMLElement {
   const id = boardId(context.profileKey, board.title);
+  const columns = columnsOf(board, context.routes);
   const view = viewOf(context.profileKey, board, context.routes !== undefined);
   const rows = visibleRows(context.profileKey, board);
 
@@ -1445,7 +1448,7 @@ export function renderBoard(board: Board, context: BoardContext): HTMLElement {
   }
   // The same for a board whose right-hand times are somewhere else's: without
   // it a column of clock times beside the departures is a column of what.
-  if (board.arriveAt !== undefined) {
+  if (columns.arrival && board.arriveAt !== undefined) {
     note.append(el('span', 'board-destination', `arrival at ${arriveLabel(board.arriveAt)}`));
   }
   const collapsed = view === 'collapsed';
@@ -1532,7 +1535,6 @@ export function renderBoard(board: Board, context: BoardContext): HTMLElement {
     return section;
   }
 
-  const columns = columnsOf(board, context.routes);
   const usual = context.routes === undefined ? new Map<string, string>() : usualExits(context.routes.rows);
   // A board with a far stop is always in arrival order: that order is the answer
   // it exists to give, and the one tram's rows side by side are how it gives it.

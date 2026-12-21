@@ -153,6 +153,14 @@ soon. So each (line, direction letter) pair collapses to a single row of times
 running out to the horizon. It is compact enough that a long horizon stays
 readable, which is what makes a long horizon worth asking for at all.
 
+## Checking a later departure on the phone
+
+Scroll the time controls sideways to pick a start, including the next 08:00
+or 18:30. The horizon runs from that time. Tap Now to return to live times.
+For a direct commute, set `arrive_at` to a stop on the destination profile.
+The page can then show the matched ride and final walk while the planner
+searches the other boards.
+
 ## The commute view
 
 A departure board says when vehicles leave. At a stop served by four lines that

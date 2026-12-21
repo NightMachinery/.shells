@@ -1,6 +1,6 @@
 import { normaliseLine } from '../filter.ts';
 import type { Board, Departure } from '../model.ts';
-import { planBoard, type PlannedRow, type PlanTarget, type RouteOption } from '../plan.ts';
+import { planBoard, WALK_MODE, type PlannedRow, type PlanTarget, type RouteOption } from '../plan.ts';
 import { destinationLabel, planTargets, type DestinationPlace } from '../targets.ts';
 import type { OriginCache, OriginLevel } from '../origin.ts';
 import { idbGet, idbSet, STORE_ORIGINS, STORE_ROUTES } from './idb.ts';
@@ -378,6 +378,41 @@ export function planJobs(
 }
 
 /**
+ * A matched run to a configured arrival stop already answers a direct commute.
+ * The walk belongs to the selected destination, so changing the picker can
+ * turn this back into an ordinary planner search. Never infer a ride from a
+ * headsign, a transfer or a neighbouring departure.
+ */
+export function directRoutes({ board, destinationKey, targets }: PlanJob): BoardRoutes | null {
+  const far = board.arriveAt;
+  if (!far || board.connection) return null;
+  const target = targets.find(({ place }) => 'id' in place && place.id === far.stop);
+  if (!target || target.walkMinutes === null) return null;
+  const walkMinutes = target.walkMinutes;
+  const exit = far.label ?? far.stop;
+  const rows = new Map<string, PlannedRow>();
+  for (const dep of board.departures) {
+    const at = dep.arrival?.at;
+    if (dep.cancelled || at === undefined || at <= dep.realtime) continue;
+    const arrival = at + walkMinutes * 60_000;
+    const best: RouteOption = {
+      exitStop: far.stop, exitStopName: exit, destinationName: target.name,
+      arrival, walkMinutes, transfers: 0, tight: false, tightBy: 0,
+      legs: [{
+        kind: 'transit', line: dep.line, mode: dep.mode,
+        from: board.stopLabels?.[dep.stop] ?? board.title, to: exit,
+        departure: dep.realtime, arrival: at,
+      }],
+    };
+    if (walkMinutes > 0) {
+      best.legs.push({ kind: 'walk', line: '', mode: WALK_MODE, from: exit, to: target.name, departure: at, arrival });
+    }
+    rows.set(rowKey(dep), { departure: dep, best, options: [best] });
+  }
+  return rows.size ? { rows, destinationKey, origin: null } : null;
+}
+
+/**
  * Plan every board of a profile that opted in, all at once.
  *
  * In parallel rather than one after another: the boards are independent
@@ -412,14 +447,19 @@ export async function planProfile(options: PlanProfileOptions): Promise<ProfileR
           return fetch(url, { ...init, signal: merged });
         };
   const results = await Promise.all(
-    jobs.map(async ({ index, board, stop, destinationKey, targets }) => {
+    jobs.map(async (job) => {
+      const { index, board, stop, destinationKey, targets } = job;
+      const direct = directRoutes(job);
       try {
+        const missing = direct === null ? board.departures :
+          board.departures.filter((row) => !row.cancelled && !direct.rows.has(rowKey(row)));
+        if (direct && missing.length === 0) return { index, routes: direct };
         let origin: OriginLevel | null = null;
         const coverThroughMs = coverThroughOf(board);
         const planned = await planBoard({
           stop,
           targets,
-          rows: board.departures,
+          rows: missing,
           startMs: options.startMs,
           baseUrl: options.config.backends.transitous_base_url,
           originCache,
@@ -435,7 +475,7 @@ export async function planProfile(options: PlanProfileOptions): Promise<ProfileR
           ...(options.earlyBufferMinutes === undefined ? {} : { earlyBufferMinutes: options.earlyBufferMinutes }),
           ...(fetchImpl === undefined ? {} : { fetchImpl }),
         });
-        const byKey = new Map<string, PlannedRow>();
+        const byKey = new Map<string, PlannedRow>(direct?.rows);
         for (const row of planned) byKey.set(rowKey(row.departure), row);
         return { index, routes: { rows: byKey, origin, destinationKey } as BoardRoutes };
       } catch (error) {
@@ -444,7 +484,7 @@ export async function planProfile(options: PlanProfileOptions): Promise<ProfileR
         // board. The departures are still correct and still the main thing, and
         // whatever journeys it had are kept: a search that failed says nothing
         // about whether the journeys it found a minute ago still exist.
-        return { index, routes: null };
+        return { index, routes: direct };
       } finally {
         done += 1;
         options.onProgress?.(done, jobs.length);
