@@ -43,7 +43,9 @@ const CACHE = 'transit-shell-__SHELL_HASH__';
  * stylesheet from a different build: the two builds do not share a URL, so one
  * cannot stand in for the other.
  */
+const timetable = './data/mvg.json.gz';
 const SHELL = [
+  ...(timetable.includes('?v=') ? [timetable] : []),
   './',
   './index.html',
   `./app.js?v=${SHELL_VERSION}`,

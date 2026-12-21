@@ -19,6 +19,7 @@
 // than swapped, the bar patches itself, and focus is read before anything is
 // built and put back afterwards.
 
+import { browserSchedule, syncSchedule } from './page/schedule.ts';
 import { healMixedShell } from './page/build.ts';
 import { installIcons } from './page/icons.ts';
 import { cssCustomProperties } from './colors.ts';
@@ -947,12 +948,16 @@ async function boot(): Promise<void> {
   const probing = source.probe();
 
   try {
-    const [response] = await Promise.all([
+    const scheduleUrl = 'data/mvg.json.gz';
+    const [response, schedule, sourceKind] = await Promise.all([
       fetch('data/config.json', { headers: { Accept: 'application/json' } }),
+      scheduleUrl.includes('?v=') ? browserSchedule(scheduleUrl) : undefined,
       probing,
     ]);
     if (!response.ok) throw new Error(`config.json: HTTP ${response.status}`);
     const config = (await response.json()) as ExportedConfig;
+    if (schedule) config.schedule = schedule;
+    if (sourceKind === 'server' && scheduleUrl.includes('?v=')) void syncSchedule(scheduleUrl, config);
     state.config = config;
     state.horizonMinutes = readHorizon() ?? config.defaults.horizon_minutes;
     state.walkWeight = config.defaults.walk_weight ?? DEFAULT_WALK_WEIGHT;

@@ -67,6 +67,8 @@ export interface ExportedProfile {
 }
 
 export interface ExportedConfig {
+  /** Optional, loaded alongside the exported settings on the phone and server. */
+  schedule?: import('./schedule.ts').MvgSchedule;
   schema_version: number;
   defaults: {
     horizon_minutes: number;

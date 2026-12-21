@@ -356,11 +356,12 @@ stop whose paging is stuck from being asked forever, and =MAX_PAGES= caps the
 whole walk regardless. The price of not counting rows is one extra request
 against a stop that really has run out, which is what its final page costs.
 
-A late timestamp can be misleading. MVG sometimes jumps from the next few
-departures to after midnight. The page and its planning server check the
-whole window against the timetable. If the same line, stop, direction and
-planned minute appear in both feeds, the MVG row wins, including its delay
-or cancellation. The CLI still pages its selected backend alone.
+MVG can jump from the next few departures to after midnight. On the page
+and planning server, a local MVG GTFS schedule supplies the full window.
+The live row wins on a shared line, stop, direction and planned minute.
+This keeps delays and cancellations even when the schedule includes seconds.
+Outside local coverage, Transitous supplies the timetable. The CLI still
+pages its selected backend alone.
 
 The next offset is rounded /down/ to the minute the newest row falls in, not up
 to the one after it. Rounding up starts the next page strictly after that row

@@ -1,3 +1,4 @@
+import { scheduledRows, type MvgSchedule } from './schedule.ts';
 import { chain } from '../backends/chain.ts';
 import { BEYOND_HORIZON_EXTENSION_MINUTES } from '../config.ts';
 import { share, withLimit } from '../inflight.ts';
@@ -78,6 +79,8 @@ function copies(rows: Departure[]): Departure[] {
 }
 
 export interface Backends {
+  schedule?: MvgSchedule;
+  primary?: Backend;
   /** Realtime first, timetable as a fallback, for the near window. */
   live: Backend;
   /** Timetable for the full window, including holes in the live answer. */
@@ -98,7 +101,7 @@ export function makeBackends(config: ExportedConfig, onProgress?: (backend: stri
     baseUrl: config.backends.transitous_base_url || TRANSITOUS_DEFAULT_BASE_URL,
   });
   const chained = chain(mvg, transitous);
-  return { live: chained, timetable: transitous, outcomes: chained.outcomes };
+  return { schedule: config.schedule, primary: mvg, live: chained, timetable: transitous, outcomes: chained.outcomes };
 }
 
 export function toBoardConfig(board: ExportedBoard): BoardConfig {
@@ -261,17 +264,21 @@ async function liveRows(
   stop: string,
   window: { fromMs: number; toMs: number },
   modes: BoardConfig['modes'],
+  covered = false,
 ): Promise<Departure[]> {
+  // A local calendar can answer a failed request without calling the aggregator.
+  if (covered && typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+  const backend = covered && backends.primary ? backends.primary : backends.live;
   const call = modes === undefined ? undefined : { transportTypes: modes };
   const liveEnd = Math.min(window.toMs, window.fromMs + REALTIME_HORIZON_MINUTES * 60_000);
   // Keyed by what is being asked, not by who is asking. Two boards at the same
   // stop over the same window want the same rows; the filters that make them
   // different boards are applied afterwards, here on the page.
-  const liveKey = ['live', stop, Math.floor(window.fromMs / 60_000), Math.floor(liveEnd / 60_000), (modes ?? []).join(',')].join('|');
+  const liveKey = ['live', backend.name, stop, Math.floor(window.fromMs / 60_000), Math.floor(liveEnd / 60_000), (modes ?? []).join(',')].join('|');
   const live = copies(
     await share(
       liveKey,
-      () => withLimit('live', LIVE_CONCURRENCY, () => backends.live.departures(stop, { fromMs: window.fromMs, toMs: liveEnd }, call)),
+      () => withLimit('live', LIVE_CONCURRENCY, () => backend.departures(stop, { fromMs: window.fromMs, toMs: liveEnd }, call)),
       () => {
         sharedHits += 1;
       },
@@ -279,6 +286,12 @@ async function liveRows(
   );
   notePlatforms(live);
   return live;
+}
+
+function mergeTimetable(live: Departure[], timetable: Departure[]): Departure[] {
+  const seen = new Set(live.map(seamKey));
+  for (const row of timetable) if (!seen.has(seamKey(row))) live.push({ ...row });
+  return live.sort((a, b) => a.realtime - b.realtime);
 }
 
 // MVG can return a few imminent departures followed by rows after midnight.
@@ -291,6 +304,11 @@ export async function stopDepartures(
   window: { fromMs: number; toMs: number },
   board: BoardConfig,
 ): Promise<Departure[]> {
+  const local = board.lines?.length ? scheduledRows(backends.schedule, stop, window, board.lines, board.modes) : undefined;
+  if (local) {
+    const live = await liveRows(backends, stop, window, board.modes, true).catch((): Departure[] => []);
+    return mergeTimetable(live, local);
+  }
   const live = await liveRows(backends, stop, window, board.modes);
   // On primary failure the chain already fetched the near timetable.
   const fallback = live.length > 0 && live.every((row) => row.backend === backends.timetable.name);
@@ -303,9 +321,7 @@ export async function stopDepartures(
   } catch {
     return live;
   }
-  const seen = new Set(live.map(seamKey));
-  for (const row of timetable) if (!seen.has(seamKey(row))) live.push({ ...row });
-  return live.sort((a, b) => a.realtime - b.realtime);
+  return mergeTimetable(live, timetable);
 }
 
 /**
@@ -437,9 +453,10 @@ export async function fetchProfile(options: FetchProfileOptions): Promise<FetchP
     // be read is a board with dashes in one column, not a failed board.
     const farWindow = { fromMs: window.fromMs, toMs: reachThroughMs };
     const liveWindow = { fromMs: window.fromMs, toMs: Math.min(reachThroughMs, window.fromMs + REALTIME_HORIZON_MINUTES * 60_000) };
+    const local = scheduledRows(backends.schedule, far, farWindow, undefined, undefined, true);
     const answer = Promise.all([
-      liveRows(backends, far, liveWindow, undefined).catch((): Departure[] => []),
-      timetableRows(backends.timetable, far, farWindow, undefined).catch((): Departure[] => []),
+      liveRows(backends, far, liveWindow, undefined, !!local).catch((): Departure[] => []),
+      local ?? timetableRows(backends.timetable, far, farWindow, undefined).catch((): Departure[] => []),
     ]);
     farAnswers.set(far, answer);
     return answer;
@@ -471,7 +488,9 @@ export async function fetchProfile(options: FetchProfileOptions): Promise<FetchP
           });
         }
         if (multiStop) for (const row of rows) row.stopTag = stopTagOf(row.stop, boardConfig.stopLabels);
-        await borrowPlatforms(rows, stop, backends.timetable, window);
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          await borrowPlatforms(rows, stop, backends.timetable, window);
+        }
         perStop.push(rows);
       }
       const departures = mergeBoards(perStop);
@@ -525,7 +544,8 @@ export async function fetchProfile(options: FetchProfileOptions): Promise<FetchP
         const [[farRows, farTimetable], timetables] = await Promise.all([
           farAnswer(boardConfig.arriveAt.stop),
           Promise.all(
-            boarding.map((stop) => timetableRows(backends.timetable, stop, boardingWindow, undefined).catch((): Departure[] => [])),
+            boarding.map((stop) => scheduledRows(backends.schedule, stop, boardingWindow, (connection ?? boardConfig).lines)
+              ?? timetableRows(backends.timetable, stop, boardingWindow, undefined).catch((): Departure[] => [])),
           ),
         ]);
         const timetableAt = new Map(boarding.map((stop, at) => [stop, timetables[at] ?? []]));

@@ -112,10 +112,17 @@ function sameScheduled(row: Departure, candidates: readonly Departure[]): Depart
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/** This row's aggregator run: its own identifier, else that of the one timetable row it is. */
-function aggregatorTrip(row: Departure, timetable: readonly Departure[] | undefined): string | undefined {
-  if (row.tripId !== undefined) return row.tripId;
-  return sameScheduled(row, (timetable ?? []).filter((candidate) => candidate.tripId !== undefined))?.tripId;
+// GTFS run ids are local to a service day. Keep them out of tripId,
+// which the row detail sheet sends to the aggregator.
+function timetableId(row: Departure): string | undefined {
+  return row.runId?.startsWith('gtfs:') ? row.runId : row.tripId;
+}
+
+function timetableTrip(row: Departure, timetable: readonly Departure[] | undefined): string | undefined {
+  const id = timetableId(row);
+  if (id !== undefined) return id;
+  const match = sameScheduled(row, (timetable ?? []).filter((candidate) => timetableId(candidate) !== undefined));
+  return match ? timetableId(match) : undefined;
 }
 
 /**
@@ -148,7 +155,7 @@ function arrivalFrom(row: Departure, far: Departure): Arrival {
 export function attachArrivals(rows: Departure[], sources: ArrivalSources, filter: ArrivalFilter): void {
   const far = usable(sources.far, filter);
   const farByRun = byKey(far, (row) => row.runId);
-  const farTimetable = byKey(usable(sources.farTimetable ?? [], filter), (row) => row.tripId);
+  const farTimetable = byKey(usable(sources.farTimetable ?? [], filter), timetableId);
   for (const row of rows) {
     const runs = row.runId === undefined ? undefined : farByRun.get(row.runId);
     const live = runs === undefined ? undefined : earliestAfter(row, runs);
@@ -156,7 +163,7 @@ export function attachArrivals(rows: Departure[], sources: ArrivalSources, filte
       row.arrival = arrivalFrom(row, live);
       continue;
     }
-    const trip = aggregatorTrip(row, sources.timetableAt?.get(row.stop));
+    const trip = timetableTrip(row, sources.timetableAt?.get(row.stop));
     const scheduled = trip === undefined ? undefined : earliestAfter(row, farTimetable.get(trip) ?? []);
     if (scheduled === undefined) {
       row.arrival = null;
