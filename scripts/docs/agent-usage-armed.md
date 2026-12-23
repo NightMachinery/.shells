@@ -349,6 +349,8 @@ heading and rule, in one of two styles (`agent_status_style`, or `--radial` and
   the fuller of the two, and a tick on each ring marks how much of that window
   has passed: an arc past its tick is spending faster than the window allows.
   Under each dial: the account, then the fullest window and when it resets.
+  A golden dot on a dial's corner is an unused reset (Codex's "Full reset"
+  grants), the figure in it the full days until it expires, up to four.
   Logins of one workspace are named by handle, the workspace once beneath. In
   kitty or Ghostty the rings are images (kitty's graphics protocol, through
   Unicode placeholders); inside tmux that needs `set -g allow-passthrough on`.
