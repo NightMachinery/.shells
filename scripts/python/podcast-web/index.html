@@ -31,10 +31,10 @@
       <summary>Feeds &amp; channel management</summary>
       <p id="auto-status" class="library-help">New channels start with automatic downloads off. Enabling it watches for new uploads; older episodes stay manual.</p>
       <div class="feed-field"><label for="podcast-feed-url">Podcast feed URL</label><input id="podcast-feed-url" type="url" readonly><button id="copy-podcast-feed">Copy</button></div>
-      <p class="library-help">Feeds contain downloaded audio. Adding a channel loads its catalog without downloading its episodes.</p>
+      <p id="feed-help" class="library-help">Feeds contain downloaded audio. Adding a channel loads its catalog without downloading its episodes.</p>
       <details id="manage-podcasts">
         <summary>Add podcasts and combine feeds</summary>
-        <form id="add-podcast"><label for="podcast-url">YouTube or public Telegram channel URL</label><div class="playlist-input"><input id="podcast-url" type="text" placeholder="https://www.youtube.com/@channel or https://t.me/channel" required><button type="submit">Add podcast</button></div></form>
+        <form id="add-podcast"><label for="podcast-url">YouTube, public Telegram or Periscope URL</label><div class="playlist-input"><input id="podcast-url" type="text" placeholder="Channel URL or app.periscopepod.com" required><button type="submit">Add podcast</button></div></form>
         <p class="library-help">Check sources to create a combined feed. New downloads are included automatically.</p>
         <div id="feed-sources"></div><button id="create-feed" disabled>Create feed from checked sources</button>
         <div id="combined-feed" class="feed-field" hidden><label for="combined-feed-url">Combined feed URL</label><input id="combined-feed-url" type="url" readonly><button id="copy-combined-feed">Copy</button></div>
@@ -98,7 +98,7 @@
   <details class="playlists"><summary><h2>Playlists <span id="playlist-count"></span></h2></summary><p id="playlist-cache-status" class="playlist-help" role="status"></p><p class="playlist-help">Browse the channel’s public playlists, or add one using its YouTube link.</p><form id="add-playlist"><label for="playlist-url">YouTube playlist URL</label><div class="playlist-input"><input id="playlist-url" type="url" placeholder="https://www.youtube.com/playlist?list=…" required><button type="submit">Add playlist</button></div></form><div id="playlists"></div></details>
   <footer>Archive hides an episode from this list. Restore it any time by turning off “Hide archived”. Audio files and your podcast feed are kept.</footer>
 </main>
-<script src="app.js?v=fa31fd9f9829"></script>
+<script src="app.js?v=c711ab01bda9"></script>
 <script src="pwa.js?v=1c0c61dcb4b1"></script>
 </body>
 </html>

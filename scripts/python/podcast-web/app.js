@@ -233,12 +233,12 @@ $('show-all').textContent = `Show all ${sourceEpisodes.length.toLocaleString()}`
   selectedCount();
 }
 function renderPlaylists(){const select=$('playlist'),previous=select.value;select.replaceChildren();for(const [value,text] of [['uploads','All episodes'],['downloaded','Downloaded library'],...state.data.playlists.map(p=>[p.id,p.title])]){const option=node('option',text);option.value=value;select.append(option);}select.value=[...select.options].some(o=>o.value===previous)?previous:'uploads';$('playlist-count').textContent=`(${state.data.playlists.length})`;const cards=$('playlists');cards.replaceChildren();if(!state.data.playlists.length)cards.append(node('p','No public playlists found. Add a playlist using its YouTube link.','playlist-help'));for(const p of state.data.playlists){const card=node('article',undefined,'playlist-card'),heading=node('h3',p.title);heading.dir='auto';card.dataset.playlist=p.id;card.append(heading,node('p',undefined,'playlist-cache-label playlist-help'),button('Browse episodes',()=>{select.value=p.id;changed({target:select});$('search').scrollIntoView({block:'start',behavior:'smooth'});}),link('YouTube ↗',`https://www.youtube.com/playlist?list=${p.id}`));cards.append(card);}}
-async function load(){if(state.loading)return;state.loading=true;const token=state.channelToken;try{const data=await request('catalog');if(token!==state.channelToken)return;const changedPlaylists=state.data?.current_podcast!==data.current_podcast||JSON.stringify(state.data?.playlists)!==JSON.stringify(data.playlists);if(state.downloadBaseline===null||state.rebaseDownloads){state.downloadBaseline=new Set(data.episodes.filter(e=>e.audio_url).map(e=>e.id));state.rebaseDownloads=false;}state.data=data;renderLibrary();renderQueue();$('title').textContent=data.title;document.title=data.title+' · Podcast library';$('feed').href=data.feed_url;if(changedPlaylists)renderPlaylists();render();const loading=Object.entries(data.refreshes).filter(([,v])=>v.status==='loading');const errors=Object.entries(data.refreshes).filter(([,v])=>v.status==='error');const jobs=data.episodes.filter(e=>['queued','downloading'].includes(e.job?.status));const loaded=(data.memberships.uploads||[]).length,downloaded=data.episodes.filter(e=>e.audio_url).length;notice([`${loaded.toLocaleString()} episodes · ${downloaded.toLocaleString()} downloaded`,loading.length?'Updating catalog from YouTube…':'',jobs.length?`${jobs.length} download${jobs.length===1?'':'s'} in the queue`:'',...errors.map(([s,v])=>`${s==='uploads'?'Episode catalog':s==='playlists'?'Playlists':'Playlist'}: ${v.error}`)].filter(Boolean).join('\n'),!!errors.length);}catch(e){notice(e.message,true);}finally{state.loading=false;}}
+async function load(){if(state.loading)return;state.loading=true;const token=state.channelToken;try{const data=await request('catalog');if(token!==state.channelToken)return;const changedPlaylists=state.data?.current_podcast!==data.current_podcast||JSON.stringify(state.data?.playlists)!==JSON.stringify(data.playlists);if(state.downloadBaseline===null||state.rebaseDownloads){state.downloadBaseline=new Set(data.episodes.filter(e=>e.audio_url).map(e=>e.id));state.rebaseDownloads=false;}state.data=data;renderLibrary();renderQueue();$('title').textContent=data.title;document.title=data.title+' · Podcast library';$('feed').href=data.feed_url;if(changedPlaylists)renderPlaylists();render();const loading=Object.entries(data.refreshes).filter(([,v])=>v.status==='loading');const errors=Object.entries(data.refreshes).filter(([,v])=>v.status==='error');const jobs=data.episodes.filter(e=>['queued','downloading'].includes(e.job?.status));const loaded=(data.memberships.uploads||[]).length,downloaded=data.episodes.filter(e=>e.audio_url).length;notice([`${loaded.toLocaleString()} episodes · ${downloaded.toLocaleString()} downloaded`,loading.length?'Updating catalog…':'',jobs.length?`${jobs.length} download${jobs.length===1?'':'s'} in the queue`:'',...errors.map(([s,v])=>`${s==='uploads'?'Episode catalog':s==='playlists'?'Playlists':'Playlist'}: ${v.error}`)].filter(Boolean).join('\n'),!!errors.length);}catch(e){notice(e.message,true);}finally{state.loading=false;}}
 async function ensureSource(){if(!state.data)return;const source=$('playlist').value;if(!['uploads','downloaded'].includes(source)&&!state.data?.sources[source]&&state.data?.refreshes[source]?.status!=='loading')await action('refresh',{source});}
 function changed(event){if(event?.target?.id==='playlist'&&$('playlist').value==='downloaded')$('hide-downloaded').checked=false;state.page=0;save();render();ensureSource();}
 for(const id of preferences)$(id).addEventListener(['search','min-length','max-length'].includes(id)?'input':'change',changed);
 $('refresh-list').onclick=async()=>{state.rebaseDownloads=true;await load();};
-$('refresh').onclick=async()=>{state.rebaseDownloads=true;await action('refresh',{source:$('playlist').value==='downloaded'?'uploads':$('playlist').value});if(state.data?.source_type!=='telegram'){await action('refresh',{source:'playlists'});await action('refresh',{source:'shorts'});}};
+$('refresh').onclick=async()=>{state.rebaseDownloads=true;await action('refresh',{source:$('playlist').value==='downloaded'?'uploads':$('playlist').value});if((state.data?.source_type || 'youtube')==='youtube'){await action('refresh',{source:'playlists'});await action('refresh',{source:'shorts'});}};
 function movePage(delta){state.page+=delta;render();$('episode-list').scrollIntoView({block:'start'});}
 for(const suffix of ['','-top']){$('previous'+suffix).onclick=()=>movePage(-1);$('next'+suffix).onclick=()=>movePage(1);}
 $('select-page').onchange=()=>{for(const e of state.visible)$('select-page').checked?state.selected.add(e.id):state.selected.delete(e.id);render();};
@@ -373,15 +373,23 @@ function renderLibrary() {
   $('auto-download').checked=!!channel?.auto_download;
   $('exclude-global').checked=!!channel?.excluded_from_global;
   $('exclude-global').disabled=!!channel?.exclusion_locked;
-  $('hide-shorts').disabled=state.data.source_type==='telegram';
-  document.querySelector('details.playlists').hidden=state.data.source_type==='telegram';
+  const youtube = (state.data.source_type || 'youtube') === 'youtube';
+  const subscriber = state.data.source_type === 'periscope';
+  $('hide-shorts').disabled = !youtube;
+  $('hide-shorts').closest('label').hidden = !youtube;
+  document.querySelector('details.playlists').hidden = !youtube;
+  $('feed').textContent = subscriber ? 'Private feed ↗' : 'Podcast feed ↗';
+  $('feed-help').textContent = subscriber
+    ? 'Periscope audio and RSS require your app login. Shared feeds exclude this subscription.'
+    : 'Feeds contain downloaded audio. Adding a channel loads its catalog without downloading its episodes.';
   $('auto-status').textContent=channel?.auto_error?'Automatic check failed: '+channel.auto_error:'New channels start with automatic downloads off. Enabling it watches for new uploads; older episodes stay manual.';
-  $('podcast-feed-url').value=state.data.feed_url;
+  $('podcast-feed-url').value=new URL(state.data.feed_url, location.href).href;
   $('global-feed-url').value=state.data.global_feed_url;
   const excluded=channels.filter(c=>c.excluded_from_global).map(c=>c.title);
   document.querySelector('label[for="global-feed-url"]').textContent='Global feed: everything except '+(excluded.length?excluded.join(', '):'no excluded sources');
   const sources=$('feed-sources');sources.replaceChildren();
   for(const source of channels){
+    if (source.source_type === 'periscope') continue;
     const label=node('label',undefined,'feed-source');
     const check=node('input');check.type='checkbox';check.value=source.id;check.checked=state.feedSources.has(source.id);
     check.onchange=()=>{check.checked?state.feedSources.add(source.id):state.feedSources.delete(source.id);$('create-feed').disabled=!state.feedSources.size;};

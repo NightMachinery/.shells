@@ -216,6 +216,21 @@ checkbox controls global membership independently of archives and automation.
 The original podcast remains excluded. Explicit combined feeds can include any
 checked sources, even those excluded from the global feed.
 
+### Periscope subscriptions
+
+Enter `https://app.periscopepod.com/` under **Add podcasts and combine feeds**.
+The **پریسکوپ** catalog lists unlocked audio posts, including subscriber episodes.
+Use **Refresh catalog** for new releases or enable automatic downloads.
+The app serves downloaded MP3s and the individual RSS feed behind its own login.
+Feed readers need access to that login. Shared and global feeds omit Periscope.
+
+Install `requests` and set `PODCAST_APP_ORIGIN` to the app's HTTPS origin for
+absolute enclosures. Protect the whole app and API with the same login. Supply
+`email` and `password` as JSON fields in `$PODCAST_STATE/secrets/periscope.json`
+(mode 0600, directory 0700). The server saves the device ID and session there
+and renews expired sessions. Keep that file and the private media under
+`$PODCAST_STATE/channels/periscope/media/` outside the web root and Git.
+
 ### Persistent settings and browser preferences
 
 Set `PODCAST_SETTINGS_FILE` to `library.toml` in a dedicated directory outside
@@ -246,7 +261,7 @@ The configured state directory holds rebuildable runtime data:
 - `catalog.sqlite` holds the primary episode catalog, playlist memberships,
   fetch timestamps, archive mirror and download jobs.
 - `channels/<source-id>/catalog.sqlite` holds the same cache/job data for each
-  added YouTube or Telegram source. Failed refreshes retain successful caches.
+  added YouTube, Telegram or Periscope source. Failed refreshes retain successful caches.
 
 The generated `~/.config/podcast-web/automation.json` lets the legacy CLI yield
 to the app; it can be regenerated. Audio files and RSS feeds remain separately

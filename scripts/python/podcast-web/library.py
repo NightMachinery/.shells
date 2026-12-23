@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -204,9 +205,17 @@ class Library:
             if identifier.startswith("tg_"):
                 from telegram_source import TelegramCatalog
                 cls = TelegramCatalog
-            catalog = cls(self.state / "channels" / identifier,
-                self.audio_root / "channels" / identifier, self.url_root + "/channels/" + identifier,
-                identifier, row["title"], pool=self.pool, on_download=self.rebuild_feeds)
+            state = self.state / "channels" / identifier
+            if identifier == "periscope":
+                from periscope_source import PeriscopeCatalog
+                origin = os.environ.get("PODCAST_APP_ORIGIN", "").rstrip("/")
+                base = origin + (self.public_app_path or "/").rstrip("/") + "/api/periscope"
+                catalog = PeriscopeCatalog(state, state / "media", base, identifier, row["title"],
+                                           credentials=self.state / "secrets" / "periscope.json", pool=self.pool)
+            else:
+                catalog = cls(state, self.audio_root / "channels" / identifier,
+                              self.url_root + "/channels/" + identifier, identifier, row["title"],
+                              pool=self.pool, on_download=self.rebuild_feeds)
             self.configure_catalog(catalog)
             self.catalogs[identifier] = catalog
             self.ensure_feed(catalog)
@@ -281,6 +290,9 @@ class Library:
 
     @staticmethod
     def resolve(value):
+        if isinstance(value, str) and re.fullmatch(
+                r"(?:https://)?(?:(?:www|app)\.)?periscopepod\.com/?", value.strip(), re.I):
+            return "periscope", "پریسکوپ", "https://app.periscopepod.com/"
         if isinstance(value, str) and re.match(r"(?:https://)?(?:t\.me|telegram\.me)/", value.strip()):
             from telegram_source import resolve
             return resolve(value)
@@ -301,6 +313,10 @@ class Library:
             identifier, title, url = self.resolve(value)
         except Exception as exc:
             raise ValueError("Could not read that channel. Check its URL and retry. " + str(exc)[-250:]) from exc
+        if identifier == "periscope":
+            if not (self.state / "secrets" / "periscope.json").is_file():
+                raise ValueError("Configure the Periscope subscription on the server first")
+            excluded = True
         with self.lock:
             if self.settings:
                 def change(document):
@@ -321,7 +337,7 @@ class Library:
         return identifier
 
     def schedule_catalog(self, catalog):
-        sources = ("uploads",) if catalog.source_type == "telegram" else ("uploads", "playlists", "shorts")
+        sources = ("uploads",) if catalog.source_type != "youtube" else ("uploads", "playlists", "shorts")
         with catalog.lock:
             for source in sources:
                 catalog.refreshes[source] = {"status": "loading", "error": None}
@@ -380,6 +396,8 @@ class Library:
         if not isinstance(excluded, bool):
             raise ValueError("Global feed exclusion must be true or false")
         catalog = self.catalog(identifier)
+        if catalog.channel == "periscope" and not excluded:
+            raise ValueError("Periscope audio is private to the app")
         if catalog.channel == self.primary and not excluded:
             raise ValueError("The original podcast is always excluded from the global feed")
         if self.settings:
@@ -400,7 +418,7 @@ class Library:
                 "feed_url": snap["feed_url"], "artwork_url": snap["artwork_url"],
                 "downloaded": sum(bool(e["audio_url"]) for e in snap["episodes"]),
                 "episodes": len(snap["memberships"].get("uploads", [])), "excluded_from_global": bool(row["excluded_global"]),
-                "source_type": catalog.source_type, "exclusion_locked": row["id"] == self.primary,
+                "source_type": catalog.source_type, "exclusion_locked": row["id"] in (self.primary, "periscope"),
                 "playlist_cache": snap["playlist_cache"],
                 "loading": any(r.get("status") == "loading" for r in snap["refreshes"].values())})
             queue.extend(dict(e, podcast_id=row["id"], podcast_title=row["title"]) for e in snap["episodes"] if e.get("job"))
@@ -416,6 +434,8 @@ class Library:
     def create_mix(self, identifiers):
         if not isinstance(identifiers, list) or not identifiers or len(identifiers) > 100:
             raise ValueError("Check at least one podcast")
+        if "periscope" in identifiers:
+            raise ValueError("Periscope audio is private to the app")
         if not all(isinstance(i, str) and SOURCE_ID.fullmatch(i) for i in identifiers):
             raise ValueError("Invalid podcast ID")
         members = sorted(set(identifiers))
@@ -455,7 +475,7 @@ class Library:
                 members, entries, seen = set(json.loads(mix["members"])), [], set()
                 try:
                     for source in sources:
-                        if source["id"] not in members:
+                        if source["id"] == "periscope" or source["id"] not in members:
                             continue
                         catalog = self.catalog(source["id"])
                         artwork = catalog.artwork_url
@@ -491,7 +511,7 @@ class Library:
             return
         catalog = self.catalog(identifier)
         try:
-            if catalog.source_type == "telegram":
+            if catalog.source_type != "youtube":
                 info = {"entries": catalog.recent_entries()}
             else:
                 info = catalog.extract("https://www.youtube.com/playlist?list=UU" + identifier[2:],

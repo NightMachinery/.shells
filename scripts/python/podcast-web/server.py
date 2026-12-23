@@ -23,7 +23,7 @@ from download_support import DownloadLogger, safe_log, youtube_needs_login
 from presentation import cover_url, episode_title, image_bytes, mark_feed_updated, set_cover, set_duration
 
 VIDEO = re.compile(r"^[A-Za-z0-9_-]{11}$")
-EPISODE = re.compile(r"(?:[A-Za-z0-9_-]{11}|tg_[1-9][0-9]{0,18})\Z")
+EPISODE = re.compile(r"(?:[A-Za-z0-9_-]{11}|(?:tg|ps)_[1-9][0-9]{0,18})\Z")
 PLAYLIST = re.compile(r"^[A-Za-z0-9_-]{10,100}$")
 
 
@@ -324,7 +324,7 @@ class Catalog:
             e["archived"] = bool(e["archived"])
             e["job"] = jobs.get(e["id"])
             e["source_url"] = self.episode_url(e["id"])
-            e["source_label"] = "Telegram" if self.source_type == "telegram" else "YouTube"
+            e["source_label"] = {"telegram": "Telegram", "periscope": "Periscope"}.get(self.source_type, "YouTube")
             display_title = episode_title(e["title"], self.source_type)
             if display_title != e["title"]:
                 e["display_title"] = display_title
@@ -352,6 +352,8 @@ class Catalog:
             db.executemany("UPDATE episodes SET archived=? WHERE id=?", [(archived, i) for i in ids])
 
     def add_playlist(self, value):
+        if self.source_type != "youtube":
+            raise ValueError("Playlists are available for YouTube channels only")
         if not isinstance(value, str):
             raise ValueError("Enter a YouTube playlist URL or ID")
         value = value.strip()
@@ -571,11 +573,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_HEAD(self):
+        path = urlsplit(self.path).path
+        if path.startswith("/periscope/"):
+            self.private_media(path)
+        else:
+            self.send_error(404)
+
+    def private_media(self, path):
+        from periscope_source import serve_media
+        try:
+            catalog = self.server.library.catalog("periscope")
+        except ValueError:
+            self.send_error(404)
+            return
+        serve_media(self, catalog.audio, unquote(path.removeprefix("/periscope/")))
+
     def do_GET(self):
         parsed = urlsplit(self.path)
         path = parsed.path
         if path == "/health":
             self.reply({"ok": True})
+        elif path.startswith("/periscope/"):
+            self.private_media(path)
         elif path == "/catalog":
             try:
                 library = getattr(self.server, "library", None)

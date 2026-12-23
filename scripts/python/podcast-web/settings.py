@@ -15,8 +15,8 @@ import threading
 import time
 import tomllib
 
-SOURCE = re.compile(r"(?:UC[A-Za-z0-9_-]{22}|tg_[a-z][a-z0-9_]{4,31})\Z")
-EPISODE = re.compile(r"(?:[A-Za-z0-9_-]{11}|tg_[1-9][0-9]{0,18})\Z")
+SOURCE = re.compile(r"(?:periscope|UC[A-Za-z0-9_-]{22}|tg_[a-z][a-z0-9_]{4,31})\Z")
+EPISODE = re.compile(r"(?:[A-Za-z0-9_-]{11}|(?:tg|ps)_[1-9][0-9]{0,18})\Z")
 PLAYLIST = re.compile(r"[A-Za-z0-9_-]{10,100}\Z")
 
 
@@ -42,6 +42,8 @@ def validate(document):
         for field in ("auto_download", "excluded_from_global"):
             if not isinstance(podcast.get(field), bool):
                 raise ValueError("Settings require boolean " + field)
+        if identifier == "periscope" and not podcast["excluded_from_global"]:
+            raise ValueError("Periscope must stay excluded from the global feed")
         for field, pattern in (("archived", EPISODE), ("playlists", PLAYLIST)):
             values = podcast.setdefault(field, [])
             if not isinstance(values, list) or not all(isinstance(v, str) and pattern.fullmatch(v) for v in values):
@@ -59,6 +61,8 @@ def validate(document):
         sources = feed.get("sources")
         if not isinstance(sources, list) or not sources or not all(isinstance(v, str) and v in known for v in sources):
             raise ValueError("Saved feeds must reference registered sources")
+        if "periscope" in sources:
+            raise ValueError("Periscope cannot be added to shared feeds")
         identifier = mix_id(sources)
         if identifier in seen or not isinstance(feed.get("title"), str):
             raise ValueError("Invalid or duplicate saved feed")
