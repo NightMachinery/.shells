@@ -24,12 +24,6 @@ with terminal conflict choices. =daily-sync auto= skips conflicted
 checkouts and syncs the rest. Add =-a= or =--all= to include recent code
 edits. See [[NIGHTDIR:docs/daily-sync.md][configuration and edit approval]].
 
-* Podcast library
-
-=python/podcast-web= browses a channel's full episode history and playlists,
-downloads older episodes into its existing feed, and keeps a reversible archive
-to clear the list. See [[NIGHTDIR:docs/podcast-web.md][setup and usage]].
-
 * Fetch web pages as Markdown
 
 [agfi:deepseek-fetch] fetches URLs as Markdown with page-title headings and
