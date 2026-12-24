@@ -221,8 +221,19 @@ checked sources, even those excluded from the global feed.
 Enter `https://app.periscopepod.com/` under **Add podcasts and combine feeds**.
 The **پریسکوپ** catalog lists unlocked audio posts, including subscriber episodes.
 Use **Refresh catalog** for new releases or enable automatic downloads.
-The app serves downloaded MP3s and the individual RSS feed behind its own login.
-Feed readers need access to that login. Shared and global feeds omit Periscope.
+Shared and global feeds omit Periscope. With reader links enabled, select
+**Copy for Pocket Casts** and paste the private URL into Pocket Casts search.
+Anyone with the URL can read the feed and play the downloaded episodes.
+
+The app keeps its original playback URLs behind login. For external readers,
+route only HTTPS GET and HEAD requests for
+`/podcast-reader/<64 lowercase hex characters>/<filename>` on the audio host
+to the fixed backend path `/reader/<filename>`. Overwrite `X-Podcast-Token`
+with the captured token. Keep the token out of logs. Limit filenames to lowercase
+letters, digits, dots and hyphens. The backend verifies a separate signature
+for each filename. Enable this by creating `$PODCAST_STATE/secrets/periscope-feed.key`
+with 32 random bytes and mode 0600. Replacing the key revokes all old links.
+Removing it restores login-only access. The key stays outside the feed and Git.
 
 Install `requests` and set `PODCAST_APP_ORIGIN` to the app's HTTPS origin for
 absolute enclosures. Protect the whole app and API with the same login. Supply

@@ -211,7 +211,8 @@ class Library:
                 origin = os.environ.get("PODCAST_APP_ORIGIN", "").rstrip("/")
                 base = origin + (self.public_app_path or "/").rstrip("/") + "/api/periscope"
                 catalog = PeriscopeCatalog(state, state / "media", base, identifier, row["title"],
-                                           credentials=self.state / "secrets" / "periscope.json", pool=self.pool)
+                                           credentials=self.state / "secrets" / "periscope.json",
+                                           reader_host=urlsplit(self.url_root).netloc, pool=self.pool)
             else:
                 catalog = cls(state, self.audio_root / "channels" / identifier,
                               self.url_root + "/channels/" + identifier, identifier, row["title"],

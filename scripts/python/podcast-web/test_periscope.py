@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch, Mock
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
@@ -110,6 +111,57 @@ class PeriscopeTests(unittest.TestCase):
                         urlopen(base + path)
                     error.exception.close()
                     self.assertEqual(error.exception.code, 404)
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_reader_links_are_file_specific_and_revocable(self):
+        def download(identifier, target):
+            target.write_bytes(b"0123456789")
+            return episode(post(1))
+
+        cat = self.catalog
+        with patch.object(cat.client, "download", side_effect=download):
+            cat.download_locked("ps_1")
+        self.assertNotIn("private_reader", cat.snapshot())
+        cat.reader_key.write_bytes(b"x" * 32)
+        feed_url = cat.snapshot()["feed_url"]
+        self.assertTrue(feed_url.startswith("https://example.org/podcast-reader/"))
+        feed_token = feed_url.split("/")[-2]
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            server.library = self.library
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = f"http://127.0.0.1:{server.server_port}/reader/"
+
+            def read(name, token, method="GET", **headers):
+                headers["X-Podcast-Token"] = token
+                return urlopen(Request(base + name, headers=headers, method=method))
+
+            try:
+                with read("feed.rss", feed_token) as response:
+                    body = response.read()
+                self.assertNotIn(feed_token.encode(), body)
+                self.assertNotIn(b"/api/periscope/", body)
+                with read("feed.rss", feed_token, method="HEAD") as response:
+                    self.assertEqual(int(response.headers["Content-Length"]), len(body))
+                    self.assertFalse(response.read())
+                enclosure = ET.fromstring(body).find("channel/item/enclosure")
+                token, name = enclosure.get("url").split("/")[-2:]
+                self.assertEqual(name, "1.mp3")
+                with read(name, token, Range="bytes=4-6") as response:
+                    self.assertEqual(response.status, 206)
+                    self.assertEqual(response.read(), b"456")
+                for path, invalid in [(name, feed_token), ("feed.rss", token), ("feed.rss", "")]:
+                    with self.assertRaises(HTTPError) as error:
+                        read(path, invalid)
+                    error.exception.close()
+                    self.assertEqual(error.exception.code, 404)
+                cat.reader_key.write_bytes(b"y" * 32)
+                with self.assertRaises(HTTPError) as error:
+                    read("feed.rss", feed_token)
+                error.exception.close()
+                self.assertNotEqual(cat.snapshot()["feed_url"], feed_url)
             finally:
                 server.shutdown()
                 thread.join()

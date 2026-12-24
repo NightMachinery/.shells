@@ -575,7 +575,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         path = urlsplit(self.path).path
-        if path.startswith("/periscope/"):
+        if path.startswith(("/periscope/", "/reader/")):
             self.private_media(path)
         else:
             self.send_error(404)
@@ -587,14 +587,17 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self.send_error(404)
             return
-        serve_media(self, catalog.audio, unquote(path.removeprefix("/periscope/")))
+        if path.startswith("/reader/"):
+            catalog.serve_reader(self, path.removeprefix("/reader/"))
+        else:
+            serve_media(self, catalog.audio, unquote(path.removeprefix("/periscope/")))
 
     def do_GET(self):
         parsed = urlsplit(self.path)
         path = parsed.path
         if path == "/health":
             self.reply({"ok": True})
-        elif path.startswith("/periscope/"):
+        elif path.startswith(("/periscope/", "/reader/")):
             self.private_media(path)
         elif path == "/catalog":
             try:

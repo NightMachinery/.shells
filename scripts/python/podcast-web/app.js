@@ -379,9 +379,17 @@ function renderLibrary() {
   $('hide-shorts').closest('label').hidden = !youtube;
   document.querySelector('details.playlists').hidden = !youtube;
   $('feed').textContent = subscriber ? 'Private feed ↗' : 'Podcast feed ↗';
-  $('feed-help').textContent = subscriber
-    ? 'Periscope audio and RSS require your app login. Shared feeds exclude this subscription.'
-    : 'Feeds contain downloaded audio. Adding a channel loads its catalog without downloading its episodes.';
+  const privateReader = !!state.data.private_reader;
+  $('feed').referrerPolicy = 'no-referrer';
+  $('copy-podcast-feed').textContent = privateReader ? 'Copy private link' : 'Copy';
+  $('pocket-casts').hidden = !privateReader;
+  if (privateReader) {
+    $('feed-help').textContent = 'Paste this link into Pocket Casts search. Anyone with the link can play your downloaded Periscope episodes.';
+  } else {
+    $('feed-help').textContent = subscriber
+      ? 'Periscope audio and RSS require your app login. Shared feeds exclude this subscription.'
+      : 'Feeds contain downloaded audio. Adding a channel loads its catalog without downloading its episodes.';
+  }
   $('auto-status').textContent=channel?.auto_error?'Automatic check failed: '+channel.auto_error:'New channels start with automatic downloads off. Enabling it watches for new uploads; older episodes stay manual.';
   $('podcast-feed-url').value=new URL(state.data.feed_url, location.href).href;
   $('global-feed-url').value=state.data.global_feed_url;
@@ -473,6 +481,19 @@ async function copyFeed(id){
   try{await navigator.clipboard.writeText(input.value);$('library-status').textContent='Feed URL copied.';}
   catch{input.focus();input.select();$('library-status').textContent='Select and copy the feed URL.';}
 }
+$('pocket-casts').onclick = async () => {
+  const button = $('pocket-casts');
+  try {
+    await navigator.clipboard.writeText($('podcast-feed-url').value);
+    button.textContent = 'Copied · Paste in Pocket Casts';
+    setTimeout(() => { button.textContent = 'Copy for Pocket Casts'; }, 3000);
+  } catch {
+    $('feed-settings').open = true;
+    $('podcast-feed-url').focus();
+    $('podcast-feed-url').select();
+    $('library-status').textContent = 'Copy the selected private link and paste it into Pocket Casts search.';
+  }
+};
 $('copy-podcast-feed').onclick=()=>copyFeed('podcast-feed-url');
 $('copy-combined-feed').onclick=()=>copyFeed('combined-feed-url');
 $('copy-global-feed').onclick=()=>copyFeed('global-feed-url');

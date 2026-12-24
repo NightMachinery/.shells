@@ -42,6 +42,7 @@ files.lilf.ir, http://:8080 {
   @auth_disabled path /private /private/* /static/notes /static/notes/*
   respond @auth_disabled "Disabled until its password is recreated." 403
   encode zstd gzip
+  import {$HOME}/.config/caddy/download-routes/*.caddy
   file_server browse {
     hide *..hidden..*
     root {env.HOME}/Downloads

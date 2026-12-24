@@ -1,5 +1,6 @@
-"""Periscope subscriber audio. Only the authenticated app serves this catalog's files."""
+"""Periscope subscriber audio. Private app playback and signed links for external podcast readers."""
 from datetime import datetime
+import hmac
 import json
 import os
 import re
@@ -7,12 +8,13 @@ import tempfile
 import threading
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import requests
 
-from presentation import image_bytes
+from presentation import ITUNES, PUBLISHED_COVER, image_bytes
 from server import Catalog
 
 ORIGIN = "https://app.periscopepod.com"
@@ -170,9 +172,77 @@ class PeriscopeCatalog(Catalog):
     source_type = "periscope"
     channel_url = ORIGIN + "/"
 
-    def __init__(self, *args, credentials, **kwargs):
+    def __init__(self, *args, credentials, reader_host, **kwargs):
         super().__init__(*args, **kwargs)
         self.client = PeriscopeClient(credentials)
+        self.reader_base = f"https://{reader_host}/podcast-reader"
+        self.reader_key = credentials.with_name("periscope-feed.key")
+
+    def signing_key(self):
+        try:
+            key = self.reader_key.read_bytes()
+        except FileNotFoundError:
+            return None
+        return key if len(key) == 32 else None
+
+    @staticmethod
+    def signature(key, name):
+        return hmac.digest(key, name.encode(), "sha256").hex()
+
+    def reader_url(self, key, name):
+        return f"{self.reader_base}/{self.signature(key, name)}/{name}"
+
+    def snapshot(self):
+        data = super().snapshot()
+        if key := self.signing_key():
+            data["feed_url"] = self.reader_url(key, "feed.rss")
+            data["private_reader"] = True
+        return data
+
+    def reader_feed(self, key):
+        # Rewrite a copy so credentials never land in the stored feed or its GUIDs.
+        root = ET.parse(self.audio / "feed.rss").getroot()
+        channel = root.find("channel")
+        ET.SubElement(channel, ITUNES + "block").text = "Yes"
+        ET.SubElement(channel, "language").text = "fa"
+        for enclosure in channel.iter("enclosure"):
+            name = unquote(urlsplit(enclosure.get("url")).path.rsplit("/", 1)[-1])
+            match = re.fullmatch(r"Audio \[ps_([1-9][0-9]{0,18})\]\.mp3", name)
+            if not match:
+                raise PeriscopeError("Unexpected Periscope enclosure")
+            enclosure.set("url", self.reader_url(key, match[1] + ".mp3"))
+        for image in channel.iter(ITUNES + "image"):
+            name = urlsplit(image.get("href")).path.rsplit("/", 1)[-1]
+            image.set("href", self.reader_url(key, name))
+        for url in channel.findall("image/url"):
+            name = urlsplit(url.text).path.rsplit("/", 1)[-1]
+            url.text = self.reader_url(key, name)
+        return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+    def serve_reader(self, handler, name):
+        key = self.signing_key()
+        token = handler.headers.get("X-Podcast-Token", "")
+        if (not key or not re.fullmatch(r"[a-f0-9]{64}", token)
+                or not hmac.compare_digest(token, self.signature(key, name))):
+            handler.send_error(404)
+            return
+        if name == "feed.rss":
+            body = self.reader_feed(key)
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/rss+xml; charset=utf-8")
+            handler.send_header("Content-Length", str(len(body)))
+            handler.send_header("Cache-Control", "private, no-store")
+            handler.end_headers()
+            if handler.command != "HEAD":
+                handler.wfile.write(body)
+            return
+        match = re.fullmatch(r"([1-9][0-9]{0,18})\.mp3", name)
+        if match:
+            name = f"Audio [ps_{match[1]}].mp3"
+        elif not PUBLISHED_COVER.fullmatch(name):
+            handler.send_error(404)
+            return
+        serve_media(handler, self.audio, name)
 
     def channel_picture(self):
         return image_bytes(ORIGIN + "/icons/apple-icon-180x180.png", host_suffix="periscopepod.com")
@@ -233,8 +303,7 @@ class PeriscopeCatalog(Catalog):
 
 
 def serve_media(handler, directory, name):
-    """Serve only published files through the app's authenticated reverse proxy."""
-    from presentation import PUBLISHED_COVER
+    """Serve only published files, with byte ranges for seeking."""
 
     if name == "feed.rss":
         mime = "application/rss+xml"
