@@ -126,6 +126,8 @@ local hammerspoonCoreFiles = {
     -- After core/helpers.lua, alert/ and core/hyper-mode.lua: it uses
     -- taskWithPath, hyper_exit, alert_gateway and hyper_bind_v2.
     "core/fim.lua",
+    -- After core/helpers.lua, alert/ and core/hyper-mode.lua, for the same reasons.
+    "core/pronounce.lua",
     "core/reload.lua",
 }
 

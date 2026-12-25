@@ -1963,6 +1963,39 @@ retired — wrapped in `if false then` rather than deleted — since purple mode
 bare arrows already cover keyboard mouse movement. The `purple_bind_v2` arrow
 bindings beside them are untouched.
 
+## Pronouncing the selection: hyper+r
+
+`core/pronounce.lua` reads the selected text aloud in German. Pressing hyper+r
+again stops it; pressing it on another selection moves on to that. Settings are
+at the top of the file: `pronounceLanguage`, `pronounceVoice`, `pronounceRate`,
+`pronounceVolume`.
+
+**Install a Siri voice once per Mac**, since macOS has no command for it: System
+Settings > Accessibility > Read & Speak (Spoken Content before macOS 26) >
+System voice > (i) > German > Siri. It does not need to be selected as the
+system voice. `bin/pronounce.js` picks the best installed voice of the language:
+Siri natural, then premium, enhanced, older Siri, and the basic ones. When it
+finds no Siri voice, it says so once per reload.
+
+**Why osascript.** macOS 27 shows Siri voices only to Apple's own binaries.
+Measured on 2026-12-25: `AVSpeechSynthesisVoice(identifier:)` returned nil for
+an installed Siri voice in a compiled Swift program and found it in `osascript`;
+`NSSpeechSynthesizer`, which `hs.speech` uses, does not list it either. Under
+ssh, `osascript` finds the voice but aborts with errno 1 on Siri's model files,
+so test through Hammerspoon. On macOS 14, a compiled program can use Siri voices.
+
+**Reading the selection.** Accessibility (`AXSelectedText`) is tried first. Apps
+that do not answer get a Cmd+C, and the clipboard is restored afterwards. It
+refuses only when the focused field is a password field, not whenever Secure
+Input is on, which apps leave on by accident.
+
+**Why not OpenAI.** Local speech is instant, free and needs no cache.
+OpenAI's `/v1/audio/speech` models shut down on 2027-01-06, and their
+replacement, `gpt-realtime-2.1-mini`, "may not match your text word for word",
+which is no use for learning pronunciation.
+
+Test: `lua hammerspoon/tests/pronounce-test.lua`.
+
 ## Choosers on the focused screen
 
 Every `hs.chooser` (the emoji chooser on hyper+a, the Wi-Fi one, the URL and
