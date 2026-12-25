@@ -56,6 +56,23 @@ h = harness(); h.check(2); h.poll.fn(); h.settle(); h.on = true; h.check(2); ass
 h = harness(); h.check(2); h.poll.fn(); h.on = true; h.settle(); h.check(5); assert(#h.activated == 2)
 h.subrole = "AXSecureTextField"; h.check(); h.subrole = nil; h.check(2); assert(#h.activated == 3)
 
+-- Entering hyper: field left, stuck, not Chromium, and hyper over already.
+local function leave(o, hyper)
+    local h, got = harness(o)
+    h.hyper.entered_p = hyper ~= false
+    h.env.secureInputLeave(h.app, function(r) got = r end)
+    h.settle(); if h.poll then h.poll.fn(); end
+    local last = h.settle; if got == nil then last() end
+    return got, h
+end
+local got, l = leave{ on = false }; assert(got == true and #l.activated == 0)
+h = harness(); h.hyper.entered_p = true; got = nil
+h.env.secureInputLeave(h.app, function(r) got = r end)
+h.settle(); local settled = h.settle; assert(h.activated[1] == "com.apple.controlcenter" and got == nil)
+h.poll.fn(); settled(); assert(got == true and h.activated[2] == "app")
+got, l = leave{ framework = "Sparkle.framework" }; assert(got == false and #l.activated == 0)
+got, l = leave({}, false); assert(got == nil and #l.activated == 0)
+
 -- The user switched apps meanwhile: leave them there.
 h = harness(); h.check(2); h.front = h.other; h.poll.fn(); assert(#h.activated == 1)
 print("ok")

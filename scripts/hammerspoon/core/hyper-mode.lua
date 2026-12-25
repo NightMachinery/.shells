@@ -100,13 +100,25 @@ function hyper_modality:entered()
         -- [[https://github.com/Hammerspoon/hammerspoon/issues/3555][Hammerspoon hangs spradically when entering hyper mode and displaying a modal window · Issue #3555 · Hammerspoon/hammerspoon]]
 
         hyperModeIndicator = hyperModeIndicatorSI
-        -- Unfocus the app's focused element over Accessibility; exited()
-        -- focuses it again only while that same native window owns focus.
+        -- Leave the focused field over Accessibility, a real password field
+        -- too: hyper's keys matter more. exited() focuses it again only while
+        -- that same native window owns focus.
         -- Two older tries, unused for a while, are in git history: an Escape,
         -- and focusing a Hammerspoon webview at the primary screen's corner,
         -- with a wait for Secure Input to end and a
         -- warning band when it did not.
-        prevFocusedElement = HyperFocusRestore.capture(hs.application.frontmostApplication())
+        local app = hs.application.frontmostApplication()
+        prevFocusedElement = HyperFocusRestore.capture(app)
+        -- The red indicator means that hyper's keys do not work. Loaded later
+        -- than this file, hence the guard.
+        if secureInputLeave then
+            secureInputLeave(app, function(released)
+                if not released then return end
+                hyperModeIndicator:hide()
+                hyperModeIndicator = hyperModeIndicatorOrig
+                hyperModeIndicator:show()
+            end)
+        end
     else
         hyperModeIndicator = hyperModeIndicatorOrig
     end

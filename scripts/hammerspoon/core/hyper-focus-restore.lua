@@ -2,7 +2,7 @@
 -- owns focus. Call cancel before requesting an intentional app/window switch.
 return function(options)
     options=options or {}
-    local F={version="1.0.1"}
+    local F={version="1.1.0"}
     local function bounded(element)
         if element and element:setTimeout(.15) then return element end
     end
@@ -15,6 +15,18 @@ return function(options)
     end
     local function appElement(app)
         return bounded(hs.axuielement.applicationElement(app))
+    end
+    -- Chromium accepts AXFocused=false on a field and ignores it. Focusing the
+    -- page around the field does blur it.
+    local function pageAround(element)
+        local e=element
+        for _=1,60 do
+            e=bounded(e:attributeValue("AXParent"))
+            if not e then return end
+            local role=e:attributeValue("AXRole")
+            if role=="AXWebArea" then return e end
+            if role=="AXWindow" then return end
+        end
     end
     function F.cancel()
         F.element,F.window,F.pid,F.app=nil,nil,nil,nil
@@ -34,7 +46,8 @@ return function(options)
         F.element,F.pid,F.window,F.app=element,app:pid(),window,app
         -- A timed-out write may still apply. Keep the validated token so release
         -- can make one guarded compensating request; never retry the blur.
-        local accepted,err=element:setAttributeValue("AXFocused",false)
+        local page=pageAround(element)
+        local accepted,err=(page or element):setAttributeValue("AXFocused",page~=nil)
         if not accepted then F.lastUnfocusError=err or "AX unfocus failed" end
         return element
     end

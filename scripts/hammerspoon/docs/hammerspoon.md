@@ -2030,6 +2030,15 @@ logs one `secureInput:` line per release. It cannot help with the last row of th
 table: Chromium turns Secure Input on again as focus returns, so it tries once
 and then waits for a new episode. `secureInputReleaseEnabled = false` turns it off.
 
+**On entering hyper** there is no waiting: hyper leaves the focused field at once,
+a password field in use included, because its keys do not work otherwise. In a web
+page, `core/hyper-focus-restore.lua` focuses the `AXWebArea` around the field;
+Chromium accepts `AXFocused=false` on the field itself and ignores it. If Secure
+Input is still on 20 ms later, `secureInputLeave` uses Control Center as above.
+Measured in Electron 44.2.0: off after 10 ms for a password field, 37 ms when
+stuck. The indicator turns from red to normal once hyper's keys work. Leaving
+hyper in the same window focuses the field again, and Secure Input with it.
+
 Test: `lua hammerspoon/tests/secure-input-test.lua`.
 
 ## Choosers on the focused screen

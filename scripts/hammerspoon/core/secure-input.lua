@@ -17,6 +17,7 @@ local kCheckSeconds = 1
 local kAxTimeoutSeconds = 0.15
 local kGiveUpSeconds = 0.2
 local kSettleSeconds = 0.3
+local kLeaveSeconds = 0.02 -- a page gives up Secure Input within about 6 ms
 
 local state = { chromium = {} }
 
@@ -74,6 +75,22 @@ function secureInputRelease(app)
         end)
     end)
     return true
+end
+
+--- Hyper mode was entered with Secure Input on, and has just moved focus out of
+--- the field in `app`. done(released) is called once that is settled, unless
+--- hyper is over by then.
+function secureInputLeave(app, done)
+    local function settled()
+        if hyper_modality.entered_p then done(not hs.eventtap.isSecureInputEnabled()) end
+    end
+    state.leave = hs.timer.doAfter(kLeaveSeconds, function()
+        if not hyper_modality.entered_p then return end
+        if not hs.eventtap.isSecureInputEnabled() or not app or not isChromium(app) then return settled() end
+        -- No field to leave, so it is stuck. The switch takes about 10 ms.
+        secureInputRelease(app)
+        state.leave = hs.timer.doAfter(2 * kLeaveSeconds, settled)
+    end)
 end
 
 --- Runs every second, and asks no app anything while Secure Input is off.

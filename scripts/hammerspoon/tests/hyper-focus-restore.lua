@@ -48,6 +48,15 @@ f,e,w=fixture();f.capture(front);front.ax=nil;assert(not f.restore(e))
 f,e,w=fixture(true);e.window=nil;assert(f.capture(front)==e);assert(f.restore(e)) -- proxy fallback at capture
 f,e,w=fixture();f.capture(front);assert(ax.timeout==.15 and e.timeout==.15 and w.timeout==.15)
 f,e,w=fixture();e.failTimeout=true;assert(f.capture(front)==nil and e.focused)
+-- In a web page, focus goes to the page around the field, and back to the field.
+f,e,w=fixture()
+local page=node('AXWebArea',w);page.focused=false
+local group=node('AXGroup',w)
+local orig=e.attributeValue
+function e:attributeValue(k)if k=='AXParent' then return group end return orig(self,k)end
+function group:attributeValue(k)if k=='AXParent' then return page end return k=='AXRole' and 'AXGroup' or nil end
+assert(f.capture(front)==e and page.focused and e.writes==0 and page.timeout==.15)
+assert(f.restore(e) and e.writes==1 and e.focused)
 -- Capture must be verifiable through the owner's focused window before any write.
 f,e,w=fixture();ax.window=nil;assert(f.capture(front)==nil and e.focused and e.writes==0)
 f,e,w=fixture();ax.window=node('AXWindow');assert(f.capture(front)==nil and e.focused and e.writes==0)
