@@ -2013,8 +2013,16 @@ indicator red, until a text field gets focus. Reproduced on 2026-12-25 in Chrome
 | the page navigates away | **stuck** |
 | the `<webview>` holding it is removed (Electron) | **stuck** |
 | the `<webview>` holding it is blurred, but stays (Electron) | **stuck** |
+| the user switches to another app (**Chromium 158 only**) | **stuck, in every app** |
 
-Upstream: https://issues.chromium.org/issues/567613584.
+Upstream: https://issues.chromium.org/issues/567613584. The last row is
+https://crbug.com/577708579: broken by a change of 2026-09-22, fixed by
+`998a3a35d7` of 2026-10-29. Brave 158.1.100.62 has it; Chrome 159.0.8154.113 and
+Brave 159.1.101.63 do not. Updating the browser is the real cure.
+
+`ioreg`'s `kCGSSessionSecureInputPID` does **not** name the holder. It is the app
+that was in front when Secure Input came on: on 2026-12-25 it said Emacs while
+Brave held it.
 
 Only the app that turned it on can turn it off. Chromium does so when it stops
 being the active app, so `core/secure-input.lua` makes Control Center active for
@@ -2026,9 +2034,12 @@ which macOS ignores.
 The check runs once a second and queries an app only while Secure Input is on. It
 acts when a Chromium app is in front and its focused element is not a password
 field, twice in a row, and not while hyper, a mouse button or a key is down. It
-logs one `secureInput:` line per release. It cannot help with the last row of the
-table: Chromium turns Secure Input on again as focus returns, so it tries once
-and then waits for a new episode. `secureInputReleaseEnabled = false` turns it off.
+logs a `secureInput:` line per try. For an embedded web view that is not enough:
+Chromium turns Secure Input on again as focus returns. `secureInputVisitFields`
+then focuses the forgotten field, its page, and the original element, which makes
+Chromium notice. If nothing helps, it waits for a new episode. A browser in the
+background is left to hyper, since freeing it is visible.
+`secureInputReleaseEnabled = false` turns it off.
 
 **On entering hyper** there is no waiting: hyper leaves the focused field at once,
 a password field in use included, because its keys do not work otherwise. In a web
@@ -2036,7 +2047,15 @@ page, `core/hyper-focus-restore.lua` focuses the `AXWebArea` around the field;
 Chromium accepts `AXFocused=false` on the field itself and ignores it. If Secure
 Input is still on 20 ms later, `secureInputLeave` uses Control Center as above.
 Measured in Electron 44.2.0: off after 10 ms for a password field, 37 ms when
-stuck. The indicator turns from red to normal once hyper's keys work. Leaving
+stuck. If it is still on, a browser in the background holds it (the last row of the
+table). `secureInputReleaseBackground` picks the Chromium apps that have a password
+field focused, or were in front with Secure Input on; it brings each forward,
+blurs the field, leaves, activates it again and returns. Chromium 158 gives in only
+at that second activation. The browser shows for about 0.3 s, and the cursor is no
+longer in its password field. Measured with Chrome for Testing 158.0.8127.107:
+back in the original app with Secure Input off after 0.35 to 0.43 s. If another
+kind of app holds it, hyper stays red.
+The indicator turns from red to normal once hyper's keys work. Leaving
 hyper in the same window focuses the field again, and Secure Input with it.
 
 Test: `lua hammerspoon/tests/secure-input-test.lua`.

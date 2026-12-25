@@ -10,15 +10,31 @@ local function harness(o)
     h.app, h.other = appOf("app", 1), appOf("other", 3)
     local decoy = appOf("com.apple.controlcenter", 2)
     h.front = h.app
-    local el = { setTimeout = function() end }
+    local function node(role, parent, subrole)
+        local n = { setTimeout = function() end }
+        function n:attributeValue(k) return ({ AXRole = role, AXParent = parent, AXSubrole = subrole })[k] end
+        function n:setAttributeValue(_, v)
+            h.focused[#h.focused + 1] = self.name
+            if self.name == h.frees then h.on = false end
+        end
+        return n
+    end
+    h.focused = {}
+    local el = node()
+    el.name = "original"
     function el:attributeValue(k)
         if k == "AXFocusedUIElement" then return h.kind and self end
         if k == "AXSubrole" then return h.subrole end
-        return h.kind
+        if k == "AXRole" then return h.kind end
     end
+    local guest = node("AXWebArea", node("AXGroup", el)); guest.name = "guest page"
+    local own = node("AXTextField", el, "AXSecureTextField"); own.name = "own field"
+    local plain = node("AXTextField", guest); plain.name = "plain"
+    local field = node("AXTextField", node("AXGroup", guest), "AXSecureTextField"); field.name = "guest field"
+    function el:parameterizedAttributeValue() return h.fields and { own, plain, field } or {} end
     h.hyper = { entered_p = false }
     h.env = setmetatable({ hyper_modality = h.hyper, print = function(s) h.said = s end, hs = {
-        application = { frontmostApplication = function() return h.front end, get = function() return decoy end },
+        application = { runningApplications = function() return {} end, frontmostApplication = function() return h.front end, get = function() return decoy end },
         axuielement = { applicationElement = function() return el end },
         eventtap = { isSecureInputEnabled = function() return h.on end },
         fs = { dir = function() local n = h.framework; return function() local r = n; n = nil; return r end end },
@@ -53,8 +69,28 @@ h.on = false; h.check(); h.on = true; h.check(2); assert(#h.activated == 3)
 -- Stuck again right after a release, with no check in between that saw it off.
 h = harness(); h.check(2); h.poll.fn(); h.settle(); h.on = true; h.check(2); assert(#h.activated == 3)
 -- The app turns it on again on its return: no endless flicker, until a password field had focus.
-h = harness(); h.check(2); h.poll.fn(); h.on = true; h.settle(); h.check(5); assert(#h.activated == 2)
+h = harness(); h.check(2); h.poll.fn(); h.on = true; h.settle(); h.check(5); assert(#h.activated == 2 and #h.focused == 0)
 h.subrole = "AXSecureTextField"; h.check(); h.subrole = nil; h.check(2); assert(#h.activated == 3)
+
+-- A web view turned it on again: visit its field, then its page, then go back.
+local function run() while h.settle do local fn = h.settle; h.settle = nil; fn() end end
+h = harness{ fields = true, frees = "guest page" }
+h.check(2); h.poll.fn(); h.on = true; run()
+assert(table.concat(h.focused, ", ") == "guest field, guest page, original", table.concat(h.focused, ", "))
+h.on = true; h.check(2); assert(#h.activated == 3, "a new episode is handled again")
+-- Nothing helps: every field once, focus back, and no second try.
+h = harness{ fields = true }
+h.check(2); h.poll.fn(); h.on = true; run(); h.check(5)
+assert(table.concat(h.focused, ", ") == "guest field, guest page, own field, original, original" and #h.activated == 2, table.concat(h.focused, ", "))
+-- The user went to another app halfway: hands off.
+h = harness{ fields = true }
+h.check(2); h.poll.fn(); h.on = true; h.settle(); h.front = h.other; run()
+assert(h.focused[#h.focused] ~= "original")
+-- The same from hyper.
+h = harness{ fields = true, frees = "guest page" }; h.hyper.entered_p = true
+local helped; h.env.secureInputLeave(h.app, function(r) helped = r end)
+h.settle(); h.poll.fn(); h.on = true; run()
+assert(helped == true and h.focused[3] == "original")
 
 -- Entering hyper: field left, stuck, not Chromium, and hyper over already.
 local function leave(o, hyper)
@@ -75,4 +111,65 @@ got, l = leave({}, false); assert(got == nil and #l.activated == 0)
 
 -- The user switched apps meanwhile: leave them there.
 h = harness(); h.check(2); h.front = h.other; h.poll.fn(); assert(#h.activated == 1)
+
+-- Chromium 158 in the background: hyper brings it forward, blurs the field,
+-- leaves it, activates it again, and returns. Focus: the browser's, then ours.
+local function background(o)
+    local h = harness(o)
+    h.hyper.entered_p = true
+    local browser = { path = function() return "/A/browser" end, pid = function() return 9 end, kind = function() return 1 end,
+        bundleID = function() return "browser" end }
+    local activations = 0
+    function browser:_bringtofront()
+        h.activated[#h.activated + 1] = "browser"; h.front = self
+        activations = activations + 1
+        if activations == 2 and h.blurred and not h.hopeless then h.on = false end
+    end
+    local page = { setTimeout = function() end, attributeValue = function(_, k) return k == "AXRole" and "AXWebArea" or nil end,
+        setAttributeValue = function() h.blurred = true end }
+    local field = { setTimeout = function() end, attributeValue = function(_, k)
+        return ({ AXRole = "AXTextField", AXSubrole = h.background_kind, AXParent = page })[k] end }
+    local ax = { setTimeout = function() end, attributeValue = function() return field end }
+    local mine = h.env.hs.axuielement.applicationElement
+    h.env.hs.axuielement.applicationElement = function(a) return a == browser and ax or mine(a) end
+    h.app.kind, h.other.kind = function() return 1 end, function() return 1 end
+    h.env.hs.application.runningApplications = function() return { h.app, browser } end
+    -- Drives the timers, oldest first, with the clock moving.
+    local queue = {}
+    h.env.hs.timer.doAfter = function(_, fn) queue[#queue + 1] = fn; return {} end
+    h.env.hs.timer.doEvery = function(_, fn)
+        local t = { stop = function(self) self.stopped = true end }
+        local function tick() if not t.stopped then fn(); if not t.stopped then queue[#queue + 1] = tick end end end
+        queue[#queue + 1] = tick
+        return t
+    end
+    function h.drain() local n = 0; while queue[1] do n = n + 1; assert(n < 500, "never ends"); h.now = h.now + 0.02; table.remove(queue, 1)() end end
+    h.browser = browser
+    h.env.recentAppsTransient = {}
+    return h
+end
+local password = "AXSecureTextField"
+h = background{ stubborn = true, framework = "Sparkle.framework", background_kind = password }
+h.env.hs.fs.dir = function(p) local n = p:find("browser") and "Brave Browser Framework.framework" or "Sparkle.framework"
+    return function() local r = n; n = nil; return r end end
+local result; h.env.secureInputLeave(h.app, function(r) result = r end); h.drain()
+assert(next(h.env.recentAppsTransient) == nil, "the recent-apps mark is temporary")
+assert(result == true and table.concat(h.activated, ", ") == "browser, com.apple.controlcenter, browser, app", table.concat(h.activated, ", "))
+-- A browser that neither has a password field focused nor was seen with it: hands off.
+h = background{ stubborn = true, background_kind = nil }
+result = nil; h.env.secureInputLeave(h.app, function(r) result = r end); h.drain()
+assert(result == false and not table.concat(h.activated, " "):find("browser"))
+-- It does not help: one try, back to the app, still red.
+h = background{ stubborn = true, hopeless = true, background_kind = password }
+result = nil; h.env.secureInputLeave(h.app, function(r) result = r end); h.drain()
+assert(result == false and h.activated[#h.activated] == "app")
+-- The user goes elsewhere meanwhile: leave them there.
+h = background{ stubborn = true, hopeless = true, background_kind = password }
+h.env.secureInputLeave(h.app, function() end)
+local bring = h.browser._bringtofront
+function h.browser:_bringtofront() bring(self); h.front = h.other end
+h.drain(); assert(h.activated[#h.activated] ~= "app" and h.front == h.other)
+-- The once-a-second check never shows a background browser, and does not blame the front app.
+h = background{ stubborn = true, background_kind = password }; h.hyper.entered_p = false
+h.check(5); h.drain(); assert(#h.activated == 0)
 print("ok")
