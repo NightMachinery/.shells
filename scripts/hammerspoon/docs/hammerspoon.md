@@ -2073,7 +2073,9 @@ Do not call `hs.*` from inside a Lua coroutine: on scion (macOS 27) that aborted
 Hammerspoon in LuaSkin's `precallC`, twice.
 
 The indicator turns from red to normal once hyper's keys work. Leaving
-hyper in the same window focuses the field again, and Secure Input with it.
+hyper in the same window focuses the field again, and Secure Input with it. That
+happens after the pressed key's own action, so a key that switches apps cancels it:
+when it came first, hyper then M left the browser with the field focused, stuck.
 
 Test: `lua hammerspoon/tests/secure-input-test.lua`.
 

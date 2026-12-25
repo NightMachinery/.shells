@@ -134,8 +134,14 @@ function hyper_modality:exited()
 
     if alertV2PeekEnd then alertV2PeekEnd() end
 
-    HyperFocusRestore.restore(prevFocusedElement)
+    -- Not before the key's own action, which runs right after this if hyper was
+    -- tapped: one that switches apps cancels the restore. Leaving a browser with
+    -- a password field focused can leave Secure Input stuck.
+    local element = prevFocusedElement
     prevFocusedElement = nil
+    if element then
+        hyperFocusRestoreTimer = hs.timer.doAfter(0, function() HyperFocusRestore.restore(element) end)
+    end
 
     hyperModeIndicator:hide()
 
