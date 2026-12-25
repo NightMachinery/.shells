@@ -11,7 +11,6 @@ ObjC.import("Foundation");
 
 function score(id, quality) {
     if (id.includes(".siri.natural.")) return 5;
-    if (id.includes(".gryphon")) return 4; // Siri voices of macOS 13 to 15
     if (quality > 1) return quality; // 3 premium, 2 enhanced
     if (id.includes("siri_")) return 1.5;
     return id.includes("eloquence") ? 0 : 1;

@@ -1975,8 +1975,7 @@ at the top of the file: `pronounceLanguage`, `pronounceVoice`, `pronounceRate`,
 Settings > Accessibility > Read & Speak (Spoken Content before macOS 26) >
 System voice > (i) > German > Siri. It does not need to be selected as the
 system voice. `bin/pronounce.js` picks the best installed voice of the language:
-Siri natural, Siri neural (macOS 13 to 15), premium, enhanced, compact Siri, and
-the basic ones. When it
+Siri natural, premium, enhanced, compact Siri, and the basic ones. When it
 finds no Siri voice, it says so once per reload.
 
 **Why osascript.** macOS 27 shows Siri voices only to Apple's own binaries.
@@ -1984,7 +1983,9 @@ Measured on 2026-12-25: `AVSpeechSynthesisVoice(identifier:)` returned nil for
 an installed Siri voice in a compiled Swift program and found it in `osascript`;
 `NSSpeechSynthesizer`, which `hs.speech` uses, does not list it either. Under
 ssh, `osascript` finds the voice but aborts with errno 1 on Siri's model files,
-so test through Hammerspoon. On macOS 14, a compiled program can use Siri voices.
+so test through Hammerspoon. On macOS 14 only the *compact* Siri voices are visible, to any program;
+the downloadable "Voice 1" to "Voice 4" (`gryphon-neural`) are hidden even from
+`osascript`, so install Anna (Premium) there instead.
 
 **Reading the selection.** Accessibility (`AXSelectedText`) is tried first. Apps
 that do not answer get a Cmd+C, and the clipboard is restored afterwards. It
