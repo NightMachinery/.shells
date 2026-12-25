@@ -2047,14 +2047,27 @@ page, `core/hyper-focus-restore.lua` focuses the `AXWebArea` around the field;
 Chromium accepts `AXFocused=false` on the field itself and ignores it. If Secure
 Input is still on 20 ms later, `secureInputLeave` uses Control Center as above.
 Measured in Electron 44.2.0: off after 10 ms for a password field, 37 ms when
-stuck. If it is still on, a browser in the background holds it (the last row of the
-table). `secureInputReleaseBackground` picks the Chromium apps that have a password
-field focused, or were in front with Secure Input on; it brings each forward,
-blurs the field, leaves, activates it again and returns. Chromium 158 gives in only
-at that second activation. The browser shows for about 0.3 s, and the cursor is no
-longer in its password field. Measured with Chrome for Testing 158.0.8127.107:
-back in the original app with Secure Input off after 0.35 to 0.43 s. If another
-kind of app holds it, hyper stays red.
+stuck. If it is still on, a browser holds it that is in the background, or whose
+tab changed since (the last row of the table: the *hidden* tab keeps holding it).
+`secureInputReleaseBrowsers` then does by hand what makes Chromium 158 let go:
+bring the browser forward, select the tab, blur the field, leave, activate the
+browser again. It puts the tab and the app back.
+
+- The once-a-second check remembers the tab that had a password field focused, so
+  hyper goes straight there. Otherwise, for instance after a Hammerspoon reload, it
+  tries every tab of every Chromium browser on this Space.
+- That search runs once per episode. If no tab had it, something else holds it, such
+  as a terminal's secure keyboard entry, and hyper stays red.
+- It stops if the user switches apps, or uses the keyboard or mouse after hyper.
+- The cursor is then no longer in the password field.
+
+Measured with Chrome for Testing 158.0.8127.107, from pressing hyper to being back
+in the original app with Secure Input off: 0.4 to 0.6 s for a known tab, 0.7 s for a
+search among 11, 1.1 s with a second window.
+
+Do not call `hs.*` from inside a Lua coroutine: on scion (macOS 27) that aborted
+Hammerspoon in LuaSkin's `precallC`, twice.
+
 The indicator turns from red to normal once hyper's keys work. Leaving
 hyper in the same window focuses the field again, and Secure Input with it.
 

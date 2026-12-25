@@ -122,14 +122,29 @@ local function background(o)
     local activations = 0
     function browser:_bringtofront()
         h.activated[#h.activated + 1] = "browser"; h.front = self
-        activations = activations + 1
+        activations = h.blurred and activations + 1 or 1
         if activations == 2 and h.blurred and not h.hopeless then h.on = false end
     end
     local page = { setTimeout = function() end, attributeValue = function(_, k) return k == "AXRole" and "AXWebArea" or nil end,
         setAttributeValue = function() h.blurred = true end }
     local field = { setTimeout = function() end, attributeValue = function(_, k)
         return ({ AXRole = "AXTextField", AXSubrole = h.background_kind, AXParent = page })[k] end }
-    local ax = { setTimeout = function() end, attributeValue = function() return field end }
+    -- o.tabs: a window with that many tabs. Tab o.holder has the field and must be
+    -- selected for the blur to count.
+    local window, strip, tabs = { setTimeout = function() end }, { setTimeout = function() end }, {}
+    h.shown, h.pressed = h.tabs, {}
+    for i = 1, h.tabs or 0 do
+        tabs[i] = { setTimeout = function() end, performAction = function() h.shown = i; h.pressed[#h.pressed + 1] = i end,
+            attributeValue = function(_, k) if k == "AXSubrole" then return "AXTabButton" elseif k == "AXValue" then return h.shown == i end end }
+    end
+    function strip:attributeValue(k) return ({ AXRole = "AXTabGroup", AXChildren = tabs })[k] end
+    function window:attributeValue(k) return ({ AXRole = "AXWindow", AXChildren = { strip } })[k] end
+    local plain = { setTimeout = function() end, attributeValue = function(_, k) return k == "AXRole" and "AXGroup" or nil end }
+    local ax = { setTimeout = function() end, attributeValue = function(_, k)
+        if k == "AXFocusedUIElement" then return (not h.tabs or h.shown == h.holder) and field or plain end
+        if not h.tabs then return nil end
+        return k == "AXWindows" and { window } or k == "AXFocusedWindow" and window or nil
+    end }
     local mine = h.env.hs.axuielement.applicationElement
     h.env.hs.axuielement.applicationElement = function(a) return a == browser and ax or mine(a) end
     h.app.kind, h.other.kind = function() return 1 end, function() return 1 end
@@ -163,6 +178,25 @@ assert(result == false and not table.concat(h.activated, " "):find("browser"))
 h = background{ stubborn = true, hopeless = true, background_kind = password }
 result = nil; h.env.secureInputLeave(h.app, function(r) result = r end); h.drain()
 assert(result == false and h.activated[#h.activated] == "app")
+-- A tab in the background browser holds it, not the one that shows (tab 5).
+local function hidden(o)
+    local h = background(o); h.stubborn, h.background_kind = true, password
+    local got; h.env.secureInputLeave(h.app, function(r) got = r end); h.drain()
+    return h, got
+end
+h, result = hidden{ tabs = 5, holder = 3 }
+assert(result == true and table.concat(h.pressed, " ") == "1 2 3 5" and h.activated[#h.activated] == "app", table.concat(h.pressed, " "))
+-- Seen with its field focused before: straight to it.
+h = background{ stubborn = true, tabs = 5, holder = 3, background_kind = password }
+h.hyper.entered_p, h.shown, h.front = false, 3, h.browser; h.check()
+h.shown, h.front, h.hyper.entered_p, h.activated = 5, h.app, true, {}
+h.env.secureInputLeave(h.app, function(r) result = r end); h.drain()
+assert(result == true and table.concat(h.pressed, " ") == "3 5", table.concat(h.pressed, " "))
+-- No tab has it, so something else holds it: one search per episode, tab and app back.
+h, result = hidden{ tabs = 4 }
+assert(result == false and h.shown == 4 and h.activated[#h.activated] == "app")
+local presses = #h.pressed; h.env.secureInputLeave(h.app, function() end); h.drain(); assert(#h.pressed == presses)
+h.on = false; h.check(); h.on = true; h.env.secureInputLeave(h.app, function() end); h.drain(); assert(#h.pressed > presses)
 -- The user goes elsewhere meanwhile: leave them there.
 h = background{ stubborn = true, hopeless = true, background_kind = password }
 h.env.secureInputLeave(h.app, function() end)

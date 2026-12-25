@@ -11,6 +11,8 @@
 --- focused, and hyper is then broken in every other app. macOS does not say who
 --- holds it: ioreg's kCGSSessionSecureInputPID is the app that was in front when
 --- it came on. Hyper finds the browser itself and brings it forward for a moment.
+--- If the browser has switched to another tab since, the hidden tab holds it, and
+--- hyper has to show that tab too.
 --- See the "Releasing a stuck Secure Input" section of docs/hammerspoon.md.
 
 secureInputReleaseEnabled = true
@@ -28,9 +30,14 @@ local kMaxFields = 4
 local kReturnSeconds = 0.08 -- for an app to notice that it is active again
 local kLeaveSeconds = 0.02 -- a page gives up Secure Input within about 6 ms
 
---- seen: Chromium apps that were in front with Secure Input on, by pid. Emptied
---- once it is off.
-local state = { chromium = {}, seen = {} }
+local kTabSeconds = 0.06 -- for a selected tab to take focus
+local kMaxTabs = 60
+
+--- All but `chromium` are emptied once Secure Input is off.
+--- seen: Chromium apps that were in front with it on, by pid.
+--- holds: the { field, window, tab } last seen with a password field focused, by pid.
+--- searched: tabs that did not have it. exhausted: neither did any other.
+local state = { chromium = {}, seen = {}, holds = {}, searched = {} }
 
 --- Other apps, such as terminals, may hold Secure Input on purpose.
 local function isChromium(app)
@@ -49,18 +56,24 @@ local function isChromium(app)
     return state.chromium[path]
 end
 
---- What has focus in the app: "password", "other", or nil if it does not say.
+local function bounded(e)
+    if e then e:setTimeout(kAxTimeoutSeconds) end
+    return e
+end
+
+--- What has focus in the app: "password", "other", or nil if it does not say; and
+--- the element if it is a password field.
 local function focusKind(app)
-    local ok, kind = pcall(function()
+    local ok, kind, field = pcall(function()
         local ax = hs.axuielement.applicationElement(app)
         ax:setTimeout(kAxTimeoutSeconds)
         local e = ax:attributeValue("AXFocusedUIElement")
         if not e then return nil end
         e:setTimeout(kAxTimeoutSeconds)
-        if e:attributeValue("AXSubrole") == "AXSecureTextField" then return "password" end
+        if e:attributeValue("AXSubrole") == "AXSecureTextField" then return "password", e end
         return e:attributeValue("AXRole") and "other" or nil
     end)
-    return ok and kind or nil
+    if ok then return kind, field end
 end
 
 --- Makes the decoy active until Secure Input is off, then gives focus back.
@@ -83,11 +96,6 @@ function secureInputRelease(app, done)
         if done then done() end
     end)
     return true
-end
-
-local function bounded(e)
-    if e then e:setTimeout(kAxTimeoutSeconds) end
-    return e
 end
 
 --- The web page around e, or with `outermost` the one around all others.
@@ -155,21 +163,58 @@ function secureInputVisitFields(app, done)
     visit(1)
 end
 
---- Chromium apps in the background that may hold Secure Input: those with a
---- password field focused, then those seen in front with it on.
-local function backgroundHolders(front)
-    local certain, possible = {}, {}
-    for _, app in ipairs(hs.application.runningApplications()) do
-        local pid = app:pid()
-        if pid ~= front:pid() and app:kind() == 1 and isChromium(app) then
-            if focusKind(app) == "password" then
-                certain[#certain + 1] = app
-            elseif state.seen[pid] then
-                possible[#possible + 1] = app
+--- The tabs of a browser window, left to right, and the selected one. Does not
+--- look inside pages, so an Electron app has none.
+local function tabsOf(window)
+    local queue, i = { window }, 1
+    while queue[i] and i <= 400 do
+        local e, tabs, selected = queue[i], {}, nil
+        i = i + 1
+        local role = bounded(e):attributeValue("AXRole")
+        if role ~= "AXWebArea" then
+            for _, child in ipairs(e:attributeValue("AXChildren") or {}) do
+                queue[#queue + 1] = child
+                if role == "AXTabGroup" and bounded(child):attributeValue("AXSubrole") == "AXTabButton" then
+                    tabs[#tabs + 1] = child
+                    local value = child:attributeValue("AXValue")
+                    if value == true or value == 1 then selected = selected or child end
+                end
             end
         end
+        if #tabs > 0 then return tabs, selected end
     end
-    return table.move(possible, 1, #possible, #certain + 1, certain)
+    return {}
+end
+
+--- Remembers where a password field has focus, so that hyper can go straight there.
+local function remember(app, field)
+    local pid = app:pid()
+    if state.holds[pid] and state.holds[pid].field == field then return end
+    pcall(function()
+        local window = bounded(hs.axuielement.applicationElement(app)):attributeValue("AXFocusedWindow")
+        local _, tab = tabsOf(window)
+        state.holds[pid] = { field = field, window = window, tab = tab }
+    end)
+end
+
+--- Chromium apps that may hold Secure Input, likely ones first. The unlikely ones
+--- only have their tabs searched.
+local function holders(front)
+    local ranked = {}
+    for _, app in ipairs(hs.application.runningApplications()) do
+        if app:kind() == 1 and isChromium(app) then
+            local pid, rank = app:pid(), nil
+            local isFront = pid == front:pid()
+            if state.holds[pid] then rank = 1
+            elseif not isFront and focusKind(app) == "password" then rank = 2
+            elseif isFront then rank = 3
+            elseif state.seen[pid] then rank = 4
+            else rank = 5 end
+            ranked[#ranked + 1] = { app = app, rank = rank, front = isFront, order = #ranked }
+        end
+    end
+    table.sort(ranked, function(x, y) return x.rank < y.rank or x.rank == y.rank and x.order < y.order end)
+    return ranked
 end
 
 --- Calls done(reached) once `app` is in front, or not in time.
@@ -186,52 +231,146 @@ local function bringForward(app, done)
     end)
 end
 
---- Makes background browsers give Secure Input up, one after another, and returns
---- to `front`. In Chromium 158 that takes leaving the field and then activating
---- the app once more, so the browser shows for a moment. done() is always called.
-function secureInputReleaseBackground(front, done)
-    local holders = backgroundHolders(front)
-    if #holders == 0 or state.visiting then return done() end
+--- Makes browsers give Secure Input up, one after another, and returns to `front`.
+--- In Chromium 158 that takes leaving the field and then activating the app once
+--- more, and with the field in a hidden tab, selecting that tab first. So the
+--- browser shows for a moment. done() is always called.
+function secureInputReleaseBrowsers(front, done)
+    if state.visiting then return done() end
+    local list = holders(front)
+    if #list == 0 then return done() end
     state.visiting = true
-    local ours = { [front:pid()] = true }
+    local ours, restore, over = { [front:pid()] = true }, {}, nil
     -- A hide should not return to a browser that was only shown for this.
     local transient, marked = recentAppsTransient or {}, {}
-    for _, app in ipairs(holders) do
-        local id = app:bundleID()
-        if id and not transient[id] then transient[id], marked[id] = true, true end
+    for _, item in ipairs(list) do
+        local id = item.app:bundleID()
+        if id and not item.front and not transient[id] then transient[id], marked[id] = true, true end
     end
-    local function finish(user_left)
-        state.visiting = nil
-        print("secureInput: background browser: " .. (hs.eventtap.isSecureInputEnabled() and "NOT released" or "released"))
+    local function on() return hs.eventtap.isSecureInputEnabled() end
+    local function away()
+        local now = hs.application.frontmostApplication()
+        return now and not ours[now:pid()] and now:bundleID() ~= kDecoy
+    end
+    -- Hyper is over and there was input since: that belongs in the user's app.
+    local function interrupted()
+        if hyper_modality.entered_p then over = nil return false end
+        local now = hs.timer.absoluteTime() / 1e9
+        over = over or now
+        return hs.host.idleTime() < now - over - 0.05
+    end
+    local function finish(complete)
+        for i = #restore, 1, -1 do pcall(restore[i]) end
+        if complete and on() then state.exhausted, state.searched = true, {} end
+        print(("secureInput: browsers: %s"):format(not on() and "released" or complete and "NOT released" or "interrupted"))
         state.unmark = hs.timer.doAfter(0.5, function() for id in pairs(marked) do transient[id] = nil end end)
-        if user_left then return done() end
+        state.visiting = nil
+        if away() then return done() end
         bringForward(front, done)
     end
-    local function visit(i)
-        local app, now = holders[i], hs.application.frontmostApplication()
-        if now and not ours[now:pid()] and now:bundleID() ~= kDecoy then return finish(true) end
-        if not app or not hs.eventtap.isSecureInputEnabled() then return finish() end
-        ours[app:pid()] = true
-        bringForward(app, function(reached)
-            if not reached then return visit(i + 1) end
-            pcall(function()
-                local e = bounded(bounded(hs.axuielement.applicationElement(app)):attributeValue("AXFocusedUIElement"))
-                local page = e:attributeValue("AXSubrole") == "AXSecureTextField" and pageOf(e)
-                if page then page:setAttributeValue("AXFocused", true) end
+    -- An error must not leave the user in the browser.
+    local function safely(fn, ...)
+        local ok, err = pcall(fn, ...)
+        if not ok then
+            print("secureInput: " .. tostring(err))
+            finish(false)
+        end
+    end
+    local function after(seconds, fn)
+        state.visit = hs.timer.doAfter(seconds, function() safely(fn) end)
+    end
+    local function stop()
+        if not on() then finish(true) return true end
+        if away() or interrupted() then finish(false) return true end
+        return false
+    end
+    -- Leaves the password field that has focus, leaves the app, and activates it again.
+    local function free(app, next)
+        local kind, field = focusKind(app)
+        local page = kind == "password" and pageOf(field)
+        if page then page:setAttributeValue("AXFocused", true) end
+        after(kLeaveSeconds, function()
+            if not on() then return next() end
+            if not secureInputRelease(app, function() after(kReturnSeconds, next) end) then next() end
+        end)
+    end
+    local function tabsToTry(app)
+        local ax, hold, jobs = bounded(hs.axuielement.applicationElement(app)), state.holds[app:pid()], {}
+        local windows = ax:attributeValue("AXWindows") or {}
+        if hold and hold.window then
+            for i, w in ipairs(windows) do if w == hold.window then table.remove(windows, i) break end end
+            table.insert(windows, 1, hold.window)
+        end
+        local current = ax:attributeValue("AXFocusedWindow")
+        for _, window in ipairs(windows) do
+            local ok, tabs, selected = pcall(tabsOf, window)
+            if ok and (#tabs > 1 or #tabs == 1 and window ~= current) then
+                for _, tab in ipairs(tabs) do
+                    local job = { window = window, tab = tab, selected = selected }
+                    if hold and tab == hold.tab then table.insert(jobs, 1, job)
+                    -- The selected tab of the front window has been dealt with.
+                    elseif tab ~= selected or window ~= current then jobs[#jobs + 1] = job end
+                end
+            end
+        end
+        return jobs, current
+    end
+    local function searchTabs(app, next)
+        local jobs, shown = tabsToTry(app)
+        local current, touched = shown, {}
+        if current and #jobs > 0 then
+            restore[#restore + 1] = function() if shown ~= current then current:performAction("AXRaise") end end
+        end
+        local function try(i)
+            if stop() then return end
+            local job = jobs[i]
+            if not job or i > kMaxTabs then return next() end
+            for _, tab in ipairs(state.searched) do if tab == job.tab then return try(i + 1) end end
+            if job.window ~= shown then
+                job.window:setAttributeValue("AXMain", true)
+                job.window:performAction("AXRaise")
+                shown = job.window
+            end
+            if job.selected and not touched[job.selected] then
+                touched[job.selected] = true
+                restore[#restore + 1] = function() job.selected:performAction("AXPress") end
+            end
+            job.tab:performAction("AXPress")
+            after(kTabSeconds, function()
+                local function checked()
+                    if on() then state.searched[#state.searched + 1] = job.tab end
+                    try(i + 1)
+                end
+                if on() and focusKind(app) == "password" then return free(app, checked) end
+                checked()
             end)
-            state.visit = hs.timer.doAfter(kLeaveSeconds, function()
-                -- Leaves the app and activates it again.
-                local started = secureInputRelease(app, function()
-                    state.visit = hs.timer.doAfter(kReturnSeconds, function()
-                        state.seen[app:pid()] = nil
-                        visit(i + 1)
-                    end)
-                end)
-                if not started then visit(i + 1) end
+        end
+        try(1)
+    end
+    local function visit(i)
+        if stop() then return end
+        local item = list[i]
+        if not item then return finish(true) end
+        local app, pid = item.app, item.app:pid()
+        local function nextApp() visit(i + 1) end
+        if item.rank == 5 and (state.exhausted or #tabsToTry(app) == 0) then return nextApp() end
+        ours[pid] = true
+        local function search()
+            if state.exhausted then return nextApp() end
+            searchTabs(app, nextApp)
+        end
+        if item.front then return search() end
+        bringForward(app, function(reached)
+            safely(function()
+                if not reached then return nextApp() end
+                -- Straight to the tab if it is known and not the one that shows.
+                if state.holds[pid] and state.holds[pid].tab and focusKind(app) ~= "password" then return search() end
+                if item.rank == 5 then return search() end
+                free(app, function() if not stop() then search() end end)
             end)
         end)
     end
-    visit(1)
+    safely(visit, 1)
 end
 
 --- Hyper mode was entered with Secure Input on, and has just moved focus out of
@@ -244,7 +383,7 @@ function secureInputLeave(app, done)
     local function on() return hs.eventtap.isSecureInputEnabled() end
     local function background()
         if not on() or not hyper_modality.entered_p then return settled() end
-        secureInputReleaseBackground(app, settled)
+        secureInputReleaseBrowsers(app, settled)
     end
     state.leave = hs.timer.doAfter(kLeaveSeconds, function()
         if not hyper_modality.entered_p then return end
@@ -266,14 +405,21 @@ function secureInputCheck()
     if not secureInputReleaseEnabled then return end
     if not hs.eventtap.isSecureInputEnabled() then
         state.suspect, state.tried = nil, nil
-        if next(state.seen) then state.seen = {} end
+        if not state.visiting then
+            state.seen, state.holds, state.searched, state.exhausted = {}, {}, {}, nil
+        end
         return
     end
     local app = hs.application.frontmostApplication()
     local pid = app and app:pid()
-    local kind = pid and isChromium(app) and focusKind(app)
-    if kind and not state.visiting then state.seen[pid] = true end
-    if kind == "password" then state.tried = nil end
+    if state.visiting then return end
+    local kind, field
+    if pid and isChromium(app) then kind, field = focusKind(app) end
+    if kind then state.seen[pid] = true end
+    if kind == "password" then
+        remember(app, field)
+        state.tried, state.exhausted = nil, nil
+    end
     -- Once per episode: if it did not help, it is not going to.
     if kind ~= "other" or state.tried == pid then
         state.suspect = nil
@@ -285,8 +431,8 @@ function secureInputCheck()
         return
     end
     -- A browser in the background holds it. Showing that is for hyper to do.
-    for _, other in ipairs(backgroundHolders(app)) do
-        if focusKind(other) == "password" then return end
+    for _, item in ipairs(holders(app)) do
+        if not item.front and item.rank <= 2 then return end
     end
     -- Not under the user's fingers: a key pressed during the switch would be lost.
     if hyper_modality.entered_p or next(hs.mouse.getButtons()) or hs.host.idleTime() < 0.5 then return end
