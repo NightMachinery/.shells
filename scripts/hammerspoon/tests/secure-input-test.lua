@@ -142,7 +142,7 @@ local function background(o)
     local plain = { setTimeout = function() end, attributeValue = function(_, k) return k == "AXRole" and "AXGroup" or nil end }
     local ax = { setTimeout = function() end, attributeValue = function(_, k)
         if k == "AXFocusedUIElement" then return (not h.tabs or h.shown == h.holder) and field or plain end
-        if not h.tabs then return nil end
+        if not h.tabs or h.front ~= h.browser and h.space or h.now < (h.space or 0) then return nil end
         return k == "AXWindows" and { window } or k == "AXFocusedWindow" and window or nil
     end }
     local mine = h.env.hs.axuielement.applicationElement
@@ -170,8 +170,8 @@ h.env.hs.fs.dir = function(p) local n = p:find("browser") and "Brave Browser Fra
 local result; h.env.secureInputLeave(h.app, function(r) result = r end); h.drain()
 assert(next(h.env.recentAppsTransient) == nil, "the recent-apps mark is temporary")
 assert(result == true and table.concat(h.activated, ", ") == "browser, com.apple.controlcenter, browser, app", table.concat(h.activated, ", "))
--- A browser that neither has a password field focused nor was seen with it: hands off.
-h = background{ stubborn = true, background_kind = nil }
+-- A browser without a password field and without other tabs: hands off.
+h = background{ stubborn = true, background_kind = nil, tabs = 1 }
 result = nil; h.env.secureInputLeave(h.app, function(r) result = r end); h.drain()
 assert(result == false and not table.concat(h.activated, " "):find("browser"))
 -- It does not help: one try, back to the app, still red.
@@ -186,6 +186,9 @@ local function hidden(o)
 end
 h, result = hidden{ tabs = 5, holder = 3 }
 assert(result == true and table.concat(h.pressed, " ") == "1 2 3 5" and h.activated[#h.activated] == "app", table.concat(h.pressed, " "))
+-- The browser is on another Space: its windows are listed only once that shows.
+h, result = hidden{ tabs = 5, holder = 3, space = 0.7 }
+assert(result == true and table.concat(h.pressed, " ") == "1 2 3 5", table.concat(h.pressed, " "))
 -- Seen with its field focused before: straight to it.
 h = background{ stubborn = true, tabs = 5, holder = 3, background_kind = password }
 h.hyper.entered_p, h.shown, h.front = false, 3, h.browser; h.check()

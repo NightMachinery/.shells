@@ -2055,7 +2055,11 @@ browser again. It puts the tab and the app back.
 
 - The once-a-second check remembers the tab that had a password field focused, so
   hyper goes straight there. Otherwise, for instance after a Hammerspoon reload, it
-  tries every tab of every Chromium browser on this Space.
+  tries every tab of every Chromium browser.
+- macOS lists a browser's windows only while their Space shows. From a fullscreen
+  app the search therefore waits for the Space switch to finish.
+- A password field that the page has revealed ("show password") counts too: Chromium
+  still treats it as one.
 - That search runs once per episode. If no tab had it, something else holds it, such
   as a terminal's secure keyboard entry, and hyper stays red.
 - It stops if the user switches apps, or uses the keyboard or mouse after hyper.
@@ -2063,7 +2067,7 @@ browser again. It puts the tab and the app back.
 
 Measured with Chrome for Testing 158.0.8127.107, from pressing hyper to being back
 in the original app with Secure Input off: 0.4 to 0.6 s for a known tab, 0.7 s for a
-search among 11, 1.1 s with a second window.
+search among 11, 1.1 s with a second window; 0.8 to 1.2 s from a fullscreen Space.
 
 Do not call `hs.*` from inside a Lua coroutine: on scion (macOS 27) that aborted
 Hammerspoon in LuaSkin's `precallC`, twice.

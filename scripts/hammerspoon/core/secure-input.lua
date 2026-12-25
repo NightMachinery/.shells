@@ -31,6 +31,7 @@ local kReturnSeconds = 0.08 -- for an app to notice that it is active again
 local kLeaveSeconds = 0.02 -- a page gives up Secure Input within about 6 ms
 
 local kTabSeconds = 0.06 -- for a selected tab to take focus
+local kSpaceSeconds = 1.5 -- for the switch to the browser's Space to finish
 local kMaxTabs = 60
 
 --- All but `chromium` are emptied once Secure Input is off.
@@ -62,7 +63,8 @@ local function bounded(e)
 end
 
 --- What has focus in the app: "password", "other", or nil if it does not say; and
---- the element if it is a password field.
+--- the element if it is a text field. Chromium goes on treating a password field
+--- as one after the page's "show password" has turned it into a plain one.
 local function focusKind(app)
     local ok, kind, field = pcall(function()
         local ax = hs.axuielement.applicationElement(app)
@@ -71,7 +73,8 @@ local function focusKind(app)
         if not e then return nil end
         e:setTimeout(kAxTimeoutSeconds)
         if e:attributeValue("AXSubrole") == "AXSecureTextField" then return "password", e end
-        return e:attributeValue("AXRole") and "other" or nil
+        local role = e:attributeValue("AXRole")
+        return role and "other" or nil, role == "AXTextField" and e or nil
     end)
     if ok then return kind, field end
 end
@@ -284,10 +287,22 @@ function secureInputReleaseBrowsers(front, done)
         if away() or interrupted() then finish(false) return true end
         return false
     end
-    -- Leaves the password field that has focus, leaves the app, and activates it again.
+    -- macOS lists an app's windows only on the Space that shows, so not before the
+    -- switch there is over.
+    local function whenWindowsShow(app, next)
+        local ax, start = bounded(hs.axuielement.applicationElement(app)), hs.timer.absoluteTime()
+        local function look()
+            if #(ax:attributeValue("AXWindows") or {}) > 0 then return next() end
+            if (hs.timer.absoluteTime() - start) / 1e9 > kSpaceSeconds then return next() end
+            if stop() then return end
+            after(0.03, look)
+        end
+        look()
+    end
+    -- Leaves the field that has focus, leaves the app, and activates it again.
     local function free(app, next)
-        local kind, field = focusKind(app)
-        local page = kind == "password" and pageOf(field)
+        local _, field = focusKind(app)
+        local page = field and pageOf(field)
         if page then page:setAttributeValue("AXFocused", true) end
         after(kLeaveSeconds, function()
             if not on() then return next() end
@@ -341,7 +356,8 @@ function secureInputReleaseBrowsers(front, done)
                     if on() then state.searched[#state.searched + 1] = job.tab end
                     try(i + 1)
                 end
-                if on() and focusKind(app) == "password" then return free(app, checked) end
+                local _, field = focusKind(app)
+                if on() and field and pageOf(field) then return free(app, checked) end
                 checked()
             end)
         end
@@ -353,7 +369,10 @@ function secureInputReleaseBrowsers(front, done)
         if not item then return finish(true) end
         local app, pid = item.app, item.app:pid()
         local function nextApp() visit(i + 1) end
-        if item.rank == 5 and (state.exhausted or #tabsToTry(app) == 0) then return nextApp() end
+        if item.rank == 5 and state.exhausted then return nextApp() end
+        -- Without tabs there is nothing to search. Without windows there may be, on another Space.
+        if item.rank == 5 and #tabsToTry(app) == 0
+            and #(bounded(hs.axuielement.applicationElement(app)):attributeValue("AXWindows") or {}) > 0 then return nextApp() end
         ours[pid] = true
         local function search()
             if state.exhausted then return nextApp() end
@@ -363,10 +382,12 @@ function secureInputReleaseBrowsers(front, done)
         bringForward(app, function(reached)
             safely(function()
                 if not reached then return nextApp() end
-                -- Straight to the tab if it is known and not the one that shows.
-                if state.holds[pid] and state.holds[pid].tab and focusKind(app) ~= "password" then return search() end
-                if item.rank == 5 then return search() end
-                free(app, function() if not stop() then search() end end)
+                whenWindowsShow(app, function()
+                    -- Straight to the tab if it is known and not the one that shows.
+                    if state.holds[pid] and state.holds[pid].tab and focusKind(app) ~= "password" then return search() end
+                    if item.rank == 5 then return search() end
+                    free(app, function() if not stop() then search() end end)
+                end)
             end)
         end)
     end
