@@ -1966,7 +1966,8 @@ bindings beside them are untouched.
 ## Pronouncing the selection: hyper+r
 
 `core/pronounce.lua` reads the selected text aloud in German. Pressing hyper+r
-again stops it; pressing it on another selection moves on to that. Settings are
+again stops it; pressing it on another selection moves on to that. With nothing
+selected, it repeats the last text. Settings are
 at the top of the file: `pronounceLanguage`, `pronounceVoice`, `pronounceRate`,
 `pronounceVolume`.
 
@@ -1974,7 +1975,8 @@ at the top of the file: `pronounceLanguage`, `pronounceVoice`, `pronounceRate`,
 Settings > Accessibility > Read & Speak (Spoken Content before macOS 26) >
 System voice > (i) > German > Siri. It does not need to be selected as the
 system voice. `bin/pronounce.js` picks the best installed voice of the language:
-Siri natural, then premium, enhanced, older Siri, and the basic ones. When it
+Siri natural, Siri neural (macOS 13 to 15), premium, enhanced, compact Siri, and
+the basic ones. When it
 finds no Siri voice, it says so once per reload.
 
 **Why osascript.** macOS 27 shows Siri voices only to Apple's own binaries.
@@ -1995,6 +1997,39 @@ replacement, `gpt-realtime-2.1-mini`, "may not match your text word for word",
 which is no use for learning pronunciation.
 
 Test: `lua hammerspoon/tests/pronounce-test.lua`.
+
+## Releasing a stuck Secure Input
+
+Chromium turns Secure Input on while a password field has focus, and leaves it
+on when the field *disappears* while focused. It then stays on, with hyper's
+indicator red, until a text field gets focus. Reproduced on 2026-12-25 in Chrome
+159.0.8154.113, Brave (Chromium 159.0.8154.59) and Electron 44.2.0:
+
+| What happens to the focused password field | Secure Input |
+|---|---|
+| `blur()`, or focus moves to a button or text field | released |
+| the element is removed from the page | released |
+| the page navigates away | **stuck** |
+| the `<webview>` holding it is removed (Electron) | **stuck** |
+| the `<webview>` holding it is blurred, but stays (Electron) | **stuck** |
+
+Upstream: https://issues.chromium.org/issues/567613584.
+
+Only the app that turned it on can turn it off. Chromium does so when it stops
+being the active app, so `core/secure-input.lua` makes Control Center active for
+about 10 ms and gives focus back. Control Center always runs and has no window,
+so nothing is shown and no Space switches. What did not work: moving focus inside
+the page over Accessibility, an `hs.chooser`, and activating Hammerspoon itself,
+which macOS ignores.
+
+The check runs once a second and queries an app only while Secure Input is on. It
+acts when a Chromium app is in front and its focused element is not a password
+field, twice in a row, and not while hyper, a mouse button or a key is down. It
+logs one `secureInput:` line per release. It cannot help with the last row of the
+table: Chromium turns Secure Input on again as focus returns, so it tries once
+and then waits for a new episode. `secureInputReleaseEnabled = false` turns it off.
+
+Test: `lua hammerspoon/tests/secure-input-test.lua`.
 
 ## Choosers on the focused screen
 

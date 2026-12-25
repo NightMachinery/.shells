@@ -1,14 +1,16 @@
 --- * Pronounce the selection: hyper+r
 --- Reads the selected text aloud in pronounceLanguage. Pressing it again on the
---- same selection stops; on another selection, it moves on to that.
+--- same selection stops; on another selection, it moves on to that. With nothing
+--- selected, it stops, or repeats the last text.
 --- See the "Pronouncing the selection" section of docs/hammerspoon.md.
 
 --- ** Settings
 pronounceLanguage = "de-DE"
 --- A voice identifier, or nil for the best installed voice of the language.
 pronounceVoice = nil
---- 0 to 1, or nil for the voice's normal speed (0.5).
-pronounceRate = nil
+--- 0 to 1; the normal speed is 0.5. The scale is flat: 0.1 takes about 1.5 times
+--- as long as 0.5, and 0 about 1.8 times.
+pronounceRate = 0.1
 pronounceVolume = nil
 
 local kAlertId = "pronounce"
@@ -48,7 +50,7 @@ function pronounceText(text)
            pronounceLanguage, arg(pronounceVoice), arg(pronounceRate), arg(pronounceVolume) })
     if not task then band("Pronounce: cannot run osascript", "crit"); return end
     task:setInput(text)
-    state.task, state.text = task, text
+    state.task, state.text, state.last = task, text, text
     if not task:start() then
         pronounceStop()
         band("Pronounce: cannot start osascript", "crit")
@@ -103,9 +105,11 @@ function pronounceSelection()
     local speaking = state.text
     pronounceStop()
     local function speak(text)
-        if text and text ~= speaking then
+        if speaking and (not text or text == speaking) then return end -- stopped above
+        text = text or state.last
+        if text then
             pronounceText(text)
-        elseif not text and not speaking then
+        else
             band("Pronounce: nothing is selected")
         end
     end

@@ -42,7 +42,7 @@ local h = harness()
 h.axText = "Guten Tag"
 h.press()
 assert(h.key == "r" and #h.tasks == 1 and h.tasks[1].input == "Guten Tag" and not h.keys)
-assert(h.tasks[1].args[4] == "de-DE" and h.tasks[1].args[5] == "")
+assert(h.tasks[1].args[4] == "de-DE" and h.tasks[1].args[5] == "" and h.tasks[1].args[6] == "0.1")
 h.press()
 assert(h.tasks[1].killed and #h.tasks == 1, "a second press stops")
 h.tasks[1].cb(15, "", "terminated")
@@ -66,6 +66,14 @@ h.timer.fn()
 assert(h.tasks[1].input == "Brötchen" and h.board.text == "OLD" and h.timer.stopped)
 h.tasks[1].cb(0, "com.apple.siri.natural.X\n", "")
 assert(#h.bands == 0)
+
+-- Nothing selected any more: repeat the last text; while it speaks, stop.
+h.selection = nil
+h.env.hs.eventtap.keyStroke = function() end
+h.press(); h.now = 1; h.timer.fn()
+assert(#h.tasks == 2 and h.tasks[2].input == "Brötchen", "repeats")
+h.press(); h.now = 2; h.timer.fn()
+assert(#h.tasks == 2 and h.tasks[2].killed and #h.bands == 0, "stops")
 
 -- Nothing selected, and a password field.
 h = harness()

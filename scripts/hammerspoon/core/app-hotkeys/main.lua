@@ -234,6 +234,8 @@ end
 -- askpass, say) does get in, and is gone by the next hide; the entries
 -- behind it are why this is a list and not one app.
 recentAppsTransient = {
+    -- Active for some 10 ms when core/secure-input.lua frees Secure Input.
+    ["com.apple.controlcenter"] = true,
     ["org.hammerspoon.Hammerspoon"] = true,
     ["org.p0deje.Maccy"] = true,
     ["com.pais.handy"] = true,

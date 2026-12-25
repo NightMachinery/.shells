@@ -128,6 +128,8 @@ local hammerspoonCoreFiles = {
     "core/fim.lua",
     -- After core/helpers.lua, alert/ and core/hyper-mode.lua, for the same reasons.
     "core/pronounce.lua",
+    -- After core/hyper-mode.lua: it reads hyper_modality.entered_p.
+    "core/secure-input.lua",
     "core/reload.lua",
 }
 
