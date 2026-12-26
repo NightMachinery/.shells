@@ -863,7 +863,7 @@ function L.loadTextBitmap(force)
     local inHammerspoon = type(hs) == "table" and hs.processInfo and hs.processInfo.bundlePath
         and type(hs.execute) == "function"
     local cacheDir = inHammerspoon
-        and ((safeGetenv("HOME") or "/tmp") .. "/Library/Caches/org.hammerspoon.Hammerspoon/text-bitmap")
+        and ((safeGetenv("HOME") or "/tmp") .. "/Library/Caches/" .. hs.processInfo.bundleID .. "/text-bitmap")
         or ("/tmp/night-emoji-text-bitmap-" .. (safeGetenv("USER") or "user"))
     local binary = cacheDir .. "/" .. key .. ".so"
     local cached = inHammerspoon and hs.fs and type(hs.fs.attributes) == "function"

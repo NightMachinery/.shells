@@ -379,6 +379,11 @@ LaunchAgent for it, because a tmux server started by launchd has none of Kitty's
 privacy grants (see below). Scheduled maintenance ([agfi:chronic-all]) runs only
 on hosts the launcher does not exclude.
 
+We run [DroppedSpoon](https://github.com/NightMachinery/droppedspoon), our fork
+of the unmaintained Hammerspoon v1, instead of the Homebrew cask; its README
+covers building, signing and switching. It uses the same configuration and `hs`
+command, so everything here about Hammerspoon applies to it.
+
 Hammerspoon's config needs Lua 5.4 rocks `penlight`, `luaposix`,
 `lrexlib-PCRE2` and `redis-lua` (which installs LuaSocket). Use the per-user
 rock tree and the matching Lua version. Link

@@ -387,7 +387,7 @@ function S.inputColor(chooser, color)
             local bundle=hs.processInfo.bundlePath
             local key=hs.hash.SHA256(read(root .. "module.m") .. read(root .. "build.sh") ..
                 bundle .. tostring(hs.processInfo.version) .. tostring(hs.processInfo.arch))
-            local binary=os.getenv("HOME") .. "/Library/Caches/org.hammerspoon.Hammerspoon/chooser-input-color/" .. key .. ".so"
+            local binary=os.getenv("HOME") .. "/Library/Caches/" .. hs.processInfo.bundleID .. "/chooser-input-color/" .. key .. ".so"
             if not hs.fs.attributes(binary) then
                 local function quote(value)return "'" .. value:gsub("'", "'\\''") .. "'" end
                 local output,success=hs.execute("/bin/sh " .. quote(root .. "build.sh") .. " " .. quote(bundle) .. " " .. quote(binary) .. " 2>&1",false)

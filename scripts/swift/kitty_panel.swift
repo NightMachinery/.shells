@@ -23,6 +23,7 @@ let screenDecorCoverNote = Notification.Name("night.screen-decor.cover")
 
 let transientBundleIDs: Set<String> = [
     "org.hammerspoon.Hammerspoon",
+    "io.github.nightmachinery.DroppedSpoon",
     "org.p0deje.Maccy",
     "com.pais.handy",
     "night.screen-decor",

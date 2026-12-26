@@ -236,7 +236,8 @@ end
 recentAppsTransient = {
     -- Active for some 10 ms when core/secure-input.lua frees Secure Input.
     ["com.apple.controlcenter"] = true,
-    ["org.hammerspoon.Hammerspoon"] = true,
+    --- This app: Hammerspoon, or our DroppedSpoon fork.
+    [hs.processInfo.bundleID] = true,
     ["org.p0deje.Maccy"] = true,
     ["com.pais.handy"] = true,
     -- Screen Decor (core/screen-decor.lua) takes focus for a moment while it

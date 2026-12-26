@@ -12,7 +12,7 @@ hyper_bind_v2{mods={"cmd"}, key="l", pressedfn=display_off}
 function install()
     -- @bootstrap installs the CLI binary
     -- https://www.hammerspoon.org/docs/hs.ipc.html#cliInstall
-    -- This needs some dirs to be user-writable (see the docs), so using `ln -s /Applications/Hammerspoon.app/Contents/Frameworks/hs/hs ~/bin/` directly is better,
+    -- This needs some dirs to be user-writable (see the docs), so linking the binary directly is better, which `droppedspoon.zsh switch` in ~/code/misc/droppedspoon does.
     hs.ipc.cliUninstall()
     res = hs.ipc.cliInstall()
     -- res = hs.ipc.cliInstall('/Users/evar/bin', false)
