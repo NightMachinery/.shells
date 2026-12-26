@@ -612,6 +612,21 @@ interpolation step. Plain Lua `opts` covers `session`, `stdin`, `evalFile` and
 stdin is piped directly into Go. Hammerspoon `opts` covers `quiet`, `timeout`
 and `onFail`.
 
+### Every `hs.task` writes to files
+
+`core/helpers.lua` replaces `hs.task.new` so that the output of every task
+without a streaming callback goes to temporary files, for ad-hoc `hs -c` calls
+too. The stock version reads the pipes to EOF on the main thread once the task
+exits, so a background child that outlives it freezes all of Hammerspoon until
+that child dies. `hs.task.rawNew` is the stock constructor. `hs.execute` and
+`io.popen` can still freeze this way: redirect the output of anything they
+leave running, as in `cmd >/dev/null 2>&1 &`. Streaming tasks do not freeze,
+but lose their last output if a child is left behind.
+
+To diagnose a freeze, run `sample Hammerspoon 2`. If the main thread is in
+`create_task_block` and `read`, find who holds the other end of the pipe with
+`lsof`; stopping that process unfreezes Hammerspoon without a restart.
+
 ## Auto-reload
 
 `reload.lua` watches `~/.hammerspoon/` and `~/scripts/hammerspoon/` recursively
@@ -2198,7 +2213,7 @@ and nothing needs the garden or zsh. There are two paths:
   from the full `kitten @ ls`, piped through `jq` in a small `/bin/sh`
   wrapper, which reduces it to about 50 bytes (`win`, `active`, `firstTab`,
   `strays`). The full `ls` is 657 KB for 13 tabs, almost all of it
-  `foreground_processes`. `hs.task` cannot take that: it collects stdout
+  `foreground_processes`. The stock `hs.task` cannot take that: it collects stdout
   only after the child exits, so a child writing more than the 64 KiB pipe
   buffer blocks forever (measured with Hammerspoon 1.1.1; the first version
   of this file hung on every press). A show this way took about 120 ms,

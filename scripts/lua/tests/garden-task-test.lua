@@ -22,7 +22,7 @@ hs = {
             timers[#timers + 1] = timer
             return timer
         end,
-        doEvery = function() return {} end,
+        doEvery = function() return {stop = function() end} end,
     },
 }
 alert_gateway = function(msg) bands[#bands + 1] = msg end
@@ -154,6 +154,28 @@ tasks[#tasks] = nil
 captured = nil
 collectgarbage("collect"); collectgarbage("collect")
 for _, path in ipairs(paths) do assert(not io.open(path, "rb")) end
+
+-- hs.task.new itself collects through files, so a child that outlives the
+-- task cannot hold a pipe Hammerspoon waits on. Streaming tasks and missing
+-- binaries keep the stock constructor.
+hs.fs = {attributes = function(path) return path ~= "/absent" and "file" or nil end}
+local plain
+hs.task.new("/bin/echo", function(code, out, err) plain = {code, out, err} end, {"a b"})
+task = tasks[#tasks]
+assert(task.args[6] == "/bin/echo" and task.args[7] == "a b" and task.env.PATH == "/usr/bin")
+complete(task, 3, bigOut, bigErr)
+assert(plain[1] == 3 and plain[2] == bigOut and plain[3] == bigErr)
+hs.task.new("/bin/echo")
+complete(tasks[#tasks], 0)
+hs.task.new("/bin/echo", nil, function() end, {"x"})
+assert(tasks[#tasks].bin == "/bin/echo")
+hs.task.new("/absent", nil, {"x"})
+assert(tasks[#tasks].bin == "/absent")
+local rawNew = hs.task.rawNew
+dofile("hammerspoon/core/helpers.lua")
+assert(hs.task.rawNew == rawNew, "a second load must not wrap the wrapper")
+baseline, backgroundPins = countPins(), 0
+
 -- Transcription uses the same collector without touching UI, logs or clipboard.
 ModalMode = {onScreenChange = function() end}
 Screens = {on = function() end}

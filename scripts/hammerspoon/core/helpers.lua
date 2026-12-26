@@ -145,18 +145,23 @@ end
 -- installed Go binaries under launchd's minimal PATH.
 local EXTRA_PATHS = "/opt/homebrew/bin:/usr/local/bin:" .. os.getenv("HOME") .. "/go/bin"
 
-function taskWithPath(bin, callback, args)
-    local task = hs.task.new(bin, callback, args)
-    if not task then return nil end
-
-    -- Repair PATH rather than replacing the environment wholesale: brishz needs
-    -- HOME, and setEnvironment replaces the table entirely.
+-- Repair PATH rather than replacing the environment wholesale: brishz needs
+-- HOME, and setEnvironment replaces the table entirely.
+local function repairPath(task)
     local env = task:environment() or {}
     env.PATH = EXTRA_PATHS .. ":" .. (env.PATH or "/usr/bin:/bin:/usr/sbin:/sbin")
     task:setEnvironment(env)
-
     return task
 end
+
+function taskWithPath(bin, callback, args)
+    local task = hs.task.new(bin, callback, args)
+    return task and repairPath(task)
+end
+
+--- The stock constructor, under a name of its own: hs.task.new is replaced
+--- below, and loading this file twice must not wrap the wrapper.
+hs.task.rawNew = hs.task.rawNew or hs.task.new
 
 --- Collect output without pipe limits or hs.task's UTF-8 chunk decoding.
 --- Streaming callbacks in hs.task decode each read separately, losing a chunk
@@ -164,7 +169,7 @@ end
 --- temporary files instead. The shell execs the binary, so PID and signals
 --- still belong to the client. Completion reads the files as Lua byte strings.
 --- Returns task, discard; call discard when creation/start fails or on timeout.
-function taskCollectWithPath(bin, callback, args, stdin)
+local function taskCollect(bin, callback, args, stdin)
     local paths = setmetatable({}, {__gc = function(files)
         for _, path in pairs(files) do os.remove(path) end
     end})
@@ -200,7 +205,7 @@ function taskCollectWithPath(bin, callback, args, stdin)
               "task-capture",paths[1],paths[2],paths[3],bin}
     end
     for _, arg in ipairs(args or {}) do argv[#argv + 1] = arg end
-    local task = taskWithPath("/bin/sh", function(code, out, err)
+    local task = hs.task.rawNew("/bin/sh", function(code, out, err)
         if finished then return end
         local capturedOut, outErr = read(paths[1])
         local capturedErr, errErr = read(paths[2])
@@ -214,6 +219,45 @@ function taskCollectWithPath(bin, callback, args, stdin)
     end, argv)
     if not task then discard() end
     return task, discard
+end
+
+function taskCollectWithPath(bin, callback, args, stdin)
+    local task, discard = taskCollect(bin, callback, args, stdin)
+    return task and repairPath(task), discard
+end
+
+--- ** hs.task.new, made unable to freeze Hammerspoon
+--- When a task exits, the stock hs.task reads its stdout and stderr to EOF on
+--- the main thread. EOF comes when *every* holder of the pipe has closed it,
+--- so a child that outlives the task (a daemon, a `cmd &') freezes all of
+--- Hammerspoon for as long as it lives: no hotkey, no `hs -c', and no
+--- hyper+shift+F2 out of a blackout. On 2026-12-26 a CrossOver test launched
+--- through `hs -c' left Wine processes behind and did exactly that. The pipes
+--- also hold only 64 KiB, and nothing drains them before the exit, so a task
+--- that prints more never finishes.
+---
+--- Files have neither problem, so every task goes through taskCollect. The
+--- constructor itself is replaced, rather than each caller, to cover what
+--- people and agents type into `hs -c' too. The process keeps its pid,
+--- signals, stdin and exit status, since the shell execs it. What a leftover
+--- child prints after the task has exited is lost.
+---
+--- Not covered: hs.execute and io.popen, which wait by design and can still
+--- freeze; and tasks with a streaming callback, which need the pipes. Those do
+--- not freeze, but get nil for their last output if a child is left behind.
+--- A callback set later with task:setCallback gets no output; pass it here.
+---
+--- The bug is in Hammerspoon's own libtask.m (issues 3106 and 3210 there).
+--- Once a release fixes it, this override can go.
+function hs.task.new(bin, callback, ...)
+    local args = ...
+    local streaming = select("#", ...) > 1 or type(args) == "function"
+    --- A missing binary stays with the stock one, whose start() returns false;
+    --- the shell would start and only then report 127.
+    if streaming or hs.fs.attributes(bin, "mode") ~= "file" then
+        return hs.task.rawNew(bin, callback, ...)
+    end
+    return (taskCollect(bin, callback or function() end, args))
 end
 
 --- ** Keeping callback objects alive, without leaking them
