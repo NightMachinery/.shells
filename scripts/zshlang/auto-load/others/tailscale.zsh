@@ -18,6 +18,11 @@ function tailscaled-hardened-install {
     #: - /Library/LaunchDaemons/com.night.tailscaled.plist, with ProcessType
     #:   Interactive (see [agfi:tailscale-fix-process-priority]) and its log in
     #:   /var/log;
+    #: with Tailscale SSH switched off for good: TS_DISABLE_SSH_SERVER keeps
+    #: its server from starting and refuses `tailscale set --ssh', so neither
+    #: a program running as the user nor someone holding the Tailscale account
+    #: can turn it on. SSH goes to launchers/tailnet-sshd/ instead (keys only);
+    #: install that first, or you lock yourself out;
     #: and removes Homebrew's LaunchDaemon. State stays in /Library/Tailscale,
     #: so the node keeps its login.
     #:
@@ -75,6 +80,11 @@ function tailscaled-hardened-install {
 	<array>
 		<string>${bin}</string>
 	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>TS_DISABLE_SSH_SERVER</key>
+		<string>true</string>
+	</dict>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
