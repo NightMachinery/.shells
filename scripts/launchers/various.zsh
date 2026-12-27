@@ -46,13 +46,21 @@ borg_python="$(realpath2 python3)"
 # tmuxnewsh2 juliaX borg_brish_count=0 python stdborg.py # for testing iterations quickly
 #: Only julia logs to the alicization channel; the other bots log to the first admin they resolve.
 tmuxnew julia "dash -c 'cd $(gq $borgdir) && borg_log_chat=-1001179162919 $(gq "$borg_python") $(gq $borgdir/start_server.py)'"
-tmuxnew julia_papersonegai "dash -c 'cd $(gq $borgdir) && borg_session=session_papersonegai borg_plugin_path=papersonegai_plugins borg_brish_count=1 $(gq "$borg_python") $(gq $borgdir/stdborg.py)'"
+#: These four get only the variables they need, and keep their session and downloads
+#: in ~/.local/state/borg/<bot>/ (betterborg's docs/bot_isolation.md). They run no zsh
+#: and do not hold the Redis admin password, so their Redis user is made here.
+borg_path="${commands[ffmpeg]:h}:/usr/bin:/bin"
+"$borg_python" "$borgdir/uniborg/redis_auth.py"
+function h-borg-bot {
+    tmuxnew "$1" "dash -c 'PATH=$(gq "$borg_path") BORG_REDIS_PROVISION=0 $(gq "$borg_python") $(gq $borgdir/deployment/run_bot.py) $2'"
+}
+h-borg-bot julia_papersonegai papersonegai
 #: Gemini proxy disabled: eva reaches Google's Gemini and Vertex APIs directly (2026-10-12), and nothing
-#: listens on 2080 since the 2026-10-05 reboot. If Google blocks eva again, re-add this to the three borg lines below:
+#: listens on 2080 since the 2026-10-05 reboot. If Google blocks eva again, add this next to BORG_REDIS_PROVISION above:
 #: GEMINI_SPECIAL_HTTP_PROXY=http://127.0.0.1:2080
-tmuxnew betterborg_stt "dash -c 'cd $(gq $borgdir) && borg_session=session_stt borg_plugin_path=stt_plugins borg_brish_count=1 $(gq "$borg_python") $(gq $borgdir/stdborg.py)'"
-tmuxnew betterborg_tts "dash -c 'cd $(gq $borgdir) && borg_session=session_tts borg_plugin_path=tts_plugins borg_brish_count=1 $(gq "$borg_python") $(gq $borgdir/stdborg.py)'"
-tmuxnew betterborg_llm_chat "dash -c 'cd $(gq $borgdir) && borg_session=session_llm_chat borg_plugin_path=llm_chat_plugins borg_brish_count=1 $(gq "$borg_python") $(gq $borgdir/stdborg.py)'"
+h-borg-bot betterborg_stt stt
+h-borg-bot betterborg_tts tts
+h-borg-bot betterborg_llm_chat llm_chat
 #: Deprecated: guest mode (@<bot> .a CMD, betterborg's docs/guest_mode.md) replaces inline.py, which no longer imports on python-telegram-bot 20.
 # tmuxnew julia_inline "dash -c 'cd $(gq $borgdir) && TELEGRAM_TOKEN=$(gq $TELEGRAM_TOKEN) $(gq "$(realpath2 python3)") $(gq $borgdir/disabled/inline.py)'"
 ##

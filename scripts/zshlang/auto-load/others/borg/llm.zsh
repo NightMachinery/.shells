@@ -1,6 +1,6 @@
 ##
 function h-llm-api-keys-db-execute {
-    local db_path="${llm_api_keys_db_path:-$HOME/.borg/llm_api_keys.db}"
+    local db_path="${llm_api_keys_db_path:-$HOME/.borg/llm_api_keys/llm_api_keys.db}"
 
     if ! test -f "${db_path}"; then
         ecerr "Error: Database file not found at '${db_path}'"
