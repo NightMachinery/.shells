@@ -1,4 +1,3 @@
-# One `uv tool install` argument list per line; see [agfi:ins-uv-tools].
 -e ~/code/misc/kitty-theme-changer --with psutil
 -e ~/code/python/BrishGarden --with-editable ~/code/python/brish --with-editable ~/code/uni/PyNight
 -e ~/code/python/ebook_chunker --with ipython --with-editable ~/code/uni/PyNight --with-editable ~/code/python/brish
@@ -6,6 +5,7 @@
 -e ~/code/python/get_the_nini --with-editable ~/code/uni/PyNight --with-editable ~/code/python/brish
 -e ~/code/python/gost-trier
 -e ~/code/python/jalali-calendar-cli
+# One `uv tool install` argument list per line; see [agfi:ins-uv-tools].
 amzqr
 arxiv-latex-cleaner
 asitop

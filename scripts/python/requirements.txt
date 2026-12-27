@@ -1,6 +1,3 @@
-Pillow
-PyPDF2
-Unidecode
 aiofile
 anthropic
 arabic_reshaper
@@ -46,11 +43,13 @@ pandocfilters
 passlib[bcrypt,argon2,totp]
 peewee
 pexpect
+Pillow
 plumbum
 praw
 psaw
 pyjson5
 pynvim
+PyPDF2
 python-bidi
 python-jose[cryptography]
 python-multipart
@@ -67,6 +66,7 @@ tgcrypto
 tiktoken
 titlecase
 tqdm
+Unidecode
 wikipedia
 wikiquotes
 xmltodict

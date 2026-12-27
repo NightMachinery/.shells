@@ -1,9 +1,3 @@
-github.com/NightMachinary/jalalicli
-github.com/NightMachinary/ntagcolor
-github.com/NightMachinary/ntom
-github.com/NightMachinary/possiblycat
-github.com/NightMachinary/prefixer
-github.com/Rican7/define
 github.com/acarl005/stripansi
 github.com/alecthomas/chroma/cmd/chroma
 github.com/ameshkov/dnslookup
@@ -16,9 +10,15 @@ github.com/erning/gorun
 github.com/jesseduffield/lazygit
 github.com/mholt/archiver/cmd/arc
 github.com/muesli/duf
+github.com/NightMachinary/jalalicli
+github.com/NightMachinary/ntagcolor
+github.com/NightMachinary/ntom
+github.com/NightMachinary/possiblycat
+github.com/NightMachinary/prefixer
 github.com/nikitavoloboev/license-up
 github.com/olivere/iterm2-imagetools/cmd/imgcat
 github.com/olivere/iterm2-imagetools/cmd/imgls
+github.com/Rican7/define
 github.com/sethvargo/go-password/password
 github.com/tigrawap/slit/cmd/slit
 github.com/trashhalo/imgcat
