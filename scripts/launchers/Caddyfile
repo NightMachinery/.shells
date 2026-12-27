@@ -43,7 +43,14 @@ files.lilf.ir, http://:8080 {
   respond @auth_disabled "Disabled until its password is recreated." 403
   encode zstd gzip
   import {$HOME}/.config/caddy/download-routes/*.caddy
-  file_server browse {
+  #: Direct links work for everybody; the lists are only for me, behind a login
+  #: on files.feraidoon.eu. A folder's address sends there.
+  @list {
+    path */
+    not path /private/ /static/notes/
+  }
+  redir @list https://files.feraidoon.eu{uri} 302
+  file_server {
     hide *..hidden..*
     root {env.HOME}/Downloads
   }
