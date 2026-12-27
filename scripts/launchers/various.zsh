@@ -15,7 +15,8 @@ brishgarden-boot 16 /api/v1
 # sftpgo-serve-dl 'mercy in love'
 #: Using SFTP is slow when accessing the server using Iran's internet. FTP and WebDAV don't seem to work with =sftpgo portable=.
 
-tmuxnew serve-dl-webdav-rclone rclone serve webdav ~/Downloads/ --read-only --addr :8000 --user alice --pass 'mercy in love'
+#: The login is in ~/.config/webdav-dl.env (RCLONE_USER, RCLONE_PASS), never in this file.
+tmuxnew serve-dl-webdav-rclone "dash -c '. ~/.config/webdav-dl.env && exec rclone serve webdav ~/Downloads/ --read-only --addr :8000'"
 ##
 #: The web server (launchers/Caddyfile) is a system service of its own user since
 #: 2026-12-27: svc-caddy.service. `caddy reload --config` works as before; its
