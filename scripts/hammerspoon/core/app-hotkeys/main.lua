@@ -239,6 +239,7 @@ recentAppsTransient = {
     --- This app: Hammerspoon, or our DroppedSpoon fork.
     [hs.processInfo.bundleID] = true,
     ["org.p0deje.Maccy"] = true,
+    ["org.nightmachinary.YMaccy"] = true, --- our fork of Maccy
     ["com.pais.handy"] = true,
     -- Screen Decor (core/screen-decor.lua) takes focus for a moment while it
     -- covers an empty desktop before a kitty panel show.

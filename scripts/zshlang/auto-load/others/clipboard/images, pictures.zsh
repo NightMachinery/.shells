@@ -8,7 +8,10 @@ function maccy-paste-images {
 Save the most recently copied n images from Maccy to the current directory."
 
     local home="${HOME}" nightdir="${NIGHTDIR}"
-    local db="${home}/Library/Containers/org.p0deje.Maccy/Data/Library/Application Support/Maccy/Storage.sqlite"
+    local db="${home}/Library/Containers/org.nightmachinary.YMaccy/Data/Library/Application Support/Maccy/Storage.sqlite"
+    if ! test -e "${db}" ; then #: YMaccy, our fork, is not in use on this Mac
+        db="${home}/Library/Containers/org.p0deje.Maccy/Data/Library/Application Support/Maccy/Storage.sqlite"
+    fi
 
     if (( $# > 1 )) ; then
         ecerr "$0: expected at most one image count"
