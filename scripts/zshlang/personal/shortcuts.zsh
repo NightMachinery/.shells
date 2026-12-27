@@ -64,7 +64,8 @@ function aliasdir() {
         ecerr "$0: empty arguments. Aborting."
         return 1
     }
-    mkdir -p "$dir"
+    #: Do not create the directory: this runs at every shell start, and would bring
+    #: back directories that were deleted on purpose.
     aliassafe2 "$name" indir "$dir"
     aliased_dirs[$name]="$dir"
     if [[ "$name" != *=* ]] ; then
