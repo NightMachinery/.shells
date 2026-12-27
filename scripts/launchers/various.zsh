@@ -17,15 +17,11 @@ brishgarden-boot 16 /api/v1
 
 tmuxnew serve-dl-webdav-rclone rclone serve webdav ~/Downloads/ --read-only --addr :8000 --user alice --pass 'mercy in love'
 ##
-#: caddy's memory usage sucks, and oom can kill it. We might need to add `retry` to it, but I want things to break noisily for now.
-
-#: Caddy authenticates remote callers with basic auth, then vouches for them to
-#: the garden by injecting the garden's key (see `header_up` in the Caddyfile).
-#: [agfi:caddy-run-garden] reads the key inside the pane, so that it shows up in
-#: no argv, and creates it if the garden, which boots asynchronously above, has
-#: not written it yet. [agfi:api-key-rotate] restarts this session.
-# tmuxnewsh2 serve-dl caddy run --config $NIGHTDIR/launchers/Caddyfile.json
-tmuxnewsh2 serve-dl caddy-run-garden run --config $NIGHTDIR/launchers/Caddyfile
+#: The web server (launchers/Caddyfile) is a system service of its own user since
+#: 2026-12-27: svc-caddy.service. `caddy reload --config` works as before; its
+#: program and settings are read again at `systemctl restart svc-caddy`.
+#: The garden's /api routes are off. They need GARDEN_KEY, which the service does
+#: not have: give it one (LoadCredential) before turning them on again.
 # miniserve -- . #http-server
 ##
 # tmuxnew shadowsocks-ss ss-server -c "$nightNotes/private/configs/eva/shadowsocks/ss.json" # see `man shadowsocks-libev` for config # we might also have this in systemd: `systemctl status ss8324` # needed for the old laptop
@@ -97,7 +93,9 @@ tmuxnew feed_updater1 zsh -c 'TSEND_TOKEN="${TSEND_TOKEN}" TSEND_BACKEND="${TSEN
 #: correctly configured and waiting, not broken.
 #:
 #: Bootstrapping this from nothing: [[nightNotesPrivate:configs/eva/pages/bootstrap.org]]
-if test -e "${HOME}/html-reports/Caddyfile" ; then
+#: On eva both are system services of their own users since 2026-12-27, svc-pages and
+#: svc-cloudflared, and start by themselves.
+if test -e "${HOME}/html-reports/Caddyfile" && ! test -e /etc/systemd/system/svc-pages.service ; then
     #: An absolute --config. The instance this replaced was started by hand with a
     #: RELATIVE `--config Caddyfile`, which works only from one directory and is precisely
     #: what a reboot forgets -- it had been running unsupervised, reparented to init, and

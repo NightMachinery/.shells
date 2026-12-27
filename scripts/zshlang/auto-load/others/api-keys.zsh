@@ -88,10 +88,10 @@ function api-key-get {
 typeset -gA api_key_holders
 #: The sessions that read a service's key once, when they start, and keep the
 #: old one until they restart: tmux session names, or the names of jobs that
-#: [agfi:tmux2kitty] moved into kitty. For the garden, the garden itself and,
-#: on the VPS, Caddy (session `serve-dl`, see =launchers/various.zsh=), which
-#: vouches for remote callers with the garden's key.
-api_key_holders[brishgarden]='BrishGarden serve-dl'
+#: [agfi:tmux2kitty] moved into kitty. For the garden, only the garden itself:
+#: the VPS's Caddy (svc-caddy, see =launchers/various.zsh=) has no key while the
+#: garden's remote routes are off.
+api_key_holders[brishgarden]='BrishGarden'
 
 function api-key-rotate {
     : "usage: api-key-rotate <service>

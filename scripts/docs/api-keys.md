@@ -132,12 +132,12 @@ so a reader sees the old key or the new one, never a partial file. It never
 prints a key. Clients read the file on every call, as all the wrappers do, so
 they switch at once.
 
-The servers read their key once, at boot, and so does Caddy through
-`GARDEN_KEY`. Until they restart, the garden refuses the new key with a `401`,
-and Caddy keeps sending the old one. So `api-key-rotate` then restarts every
-session in `api_key_holders[<service>]` that runs on this host. For
-`brishgarden` these are `BrishGarden`, the garden, and `serve-dl`, Caddy on the
-VPS.
+The servers read their key once, at boot. Until they restart, the garden refuses
+the new key with a `401`. So `api-key-rotate` then restarts every session in
+`api_key_holders[<service>]` that runs on this host. For `brishgarden` that is
+`BrishGarden`, the garden. (The VPS's Caddy, `svc-caddy`, has no key: the garden's
+remote routes are off. If they return, the service needs the key as a credential
+and a restart here.)
 
 - A tmux session gets [agfi:tmux-session-restart]. It kills the pane's
   processes and respawns the pane with its original command, which needs tmux's

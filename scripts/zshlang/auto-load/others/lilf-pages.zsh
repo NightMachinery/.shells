@@ -22,8 +22,17 @@ Rebuild the site from the registry. Does not touch the mirror."
 ##
 function lilf-pages-tunnel-start {
     : "usage: lilf-pages-tunnel-start
-On the mirror host: start, or restart, the Cloudflare tunnel in the tmux session
-cloudflared-pages, restarting it whenever it fails."
+On the mirror host: start, or restart, the Cloudflare tunnel: the system service
+svc-cloudflared where it exists, else the tmux session cloudflared-pages, restarting
+it whenever it fails."
+
+    #: The service copies ~/bin/cloudflared and ~/.cloudflared/config.yml when it starts,
+    #: so a restart also picks up a new program or config. A policy rule lets this user
+    #: restart it without a password.
+    if test -e /etc/systemd/system/svc-cloudflared.service ; then
+        command systemctl restart svc-cloudflared.service
+        return $?
+    fi
 
     #: The tunnel once died with nothing to restart it and no trace of why. `retry' runs it
     #: again 5 s after any non-zero exit and prints the exit code, and the pane's scrollback
