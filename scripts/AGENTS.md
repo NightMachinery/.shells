@@ -5,6 +5,7 @@ You need to use `vcsh night.sh` instead of `git` to interact with this repositor
 The root of this git repo is at `~/` as it contains some dotfiles. But we only work with the files inside `~/scripts`; so the root of this project is `~/scripts`. I.e., when I say `./x`, I mean `~/scripts/x`, unless the PWD is otherwise specified.
 
 - When you want to push changes that another computer pulls, ensures the sync happens through the same git remote.
+- On the server `eva`, the clone is read-only: it pulls from GitHub over HTTPS without a login. Do not commit there; make the change on a Mac, push to `origin`, then run `vcsh night.sh pull --ff-only` on eva.
 
 ## Private Data: `~/witching`
 
