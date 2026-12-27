@@ -130,6 +130,12 @@ function git-sync-v2 {
     for root in "${dirs[@]}" ; do
         ec-sep-h
         ecbold "* ${root}"
+        if [[ ! -d "$root" ]] ; then
+            #: Otherwise the commands below would run in the current directory.
+            ecerr "$0: not a directory: ${root}"
+            retcode=4
+            continue
+        fi
         pushf "$root"
         {
             if git-merge-p ; then
@@ -156,7 +162,12 @@ function cellp {
     brishzr-repeat
     #: to commit remote stuff so that we can pull them
 
-    git-sync-v2 "${remindayRootDir}" "${nightNotesPrivate}" "${nightNotesPublic}" "${timetracker_dir}" "${nightResourcesPrivate}" @RET
+    local dirs=("${remindayRootDir}" "${timetracker_dir}")
+    if ! isServer ; then
+        #: The server keeps no notes, only the reminders.
+        dirs+=("${nightNotesPrivate}" "${nightNotesPublic}" "${nightResourcesPrivate}")
+    fi
+    git-sync-v2 "${dirs[@]}" @RET
 
     brishzr-repeat
     #: to pull the new changes
