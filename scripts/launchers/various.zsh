@@ -15,8 +15,8 @@ brishgarden-boot 16 /api/v1
 # sftpgo-serve-dl 'mercy in love'
 #: Using SFTP is slow when accessing the server using Iran's internet. FTP and WebDAV don't seem to work with =sftpgo portable=.
 
-#: The login is in ~/.config/webdav-dl.env (RCLONE_USER, RCLONE_PASS), never in this file.
-tmuxnew serve-dl-webdav-rclone "dash -c '. ~/.config/webdav-dl.env && exec rclone serve webdav ~/Downloads/ --read-only --addr :8000'"
+#: The read-only WebDAV server of ~/Downloads (port 8000) is the systemd unit svc-webdav now.
+#: Its login is in ~/.config/webdav-dl.env (RCLONE_USER, RCLONE_PASS); after a change: systemctl restart svc-webdav
 ##
 #: The web server (launchers/Caddyfile) is a system service of its own user since
 #: 2026-12-27: svc-caddy.service. `caddy reload --config` works as before; its
