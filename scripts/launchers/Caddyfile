@@ -3,7 +3,9 @@
 
 {
     # experimental_http3
-	order webdav after basicauth
+    #: The webdav plugin is not in the build that svc-caddy runs (Homebrew's, on eva);
+    #: the webdav blocks below need a build with it and this line:
+    # order webdav after basic_auth
 }
 
 # doesn't work: http://localhost:8080
