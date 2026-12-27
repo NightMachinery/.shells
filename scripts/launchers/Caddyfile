@@ -49,10 +49,6 @@ files.lilf.ir, http://:8080 {
   }
 }
 
-#: llm.lilf.ir (open-webui on localhost:3000) is deliberately NOT served here: it is
-#: reachable only through its Cloudflare tunnel, behind an owner-only Access login
-#: (cloudflared-llm in launchers/various.zsh). A block here would bypass that login.
-
 # sg.lilf.ir {
 #   encode zstd gzip
 #   reverse_proxy localhost:7080
@@ -132,7 +128,7 @@ https://garden.lilf.ir {
 }
 
 #: deluge.lilf.ir is NOT served here any more: it goes through the Cloudflare tunnel,
-#: behind an Access login (the deluge application), like llm.lilf.ir. A block here would
+#: behind an Access login (the deluge application). A block here would
 #: let anyone reaching this server directly skip that login.
 
 # org.lilf.ir {
