@@ -42,7 +42,8 @@ borgdir=~/code/betterborg/
 borg_python="$(realpath2 python3)"
 # tmuxnewsh2 juliaX borg_brish_count=0 python stdborg.py # for testing iterations quickly
 #: Only julia logs to the alicization channel; the other bots log to the first admin they resolve.
-tmuxnew julia "dash -c 'cd $(gq $borgdir) && borg_log_chat=-1001179162919 $(gq "$borg_python") $(gq $borgdir/start_server.py)'"
+#: borg_admins_file: the accounts that may command julia, one user id per line.
+tmuxnew julia "dash -c 'cd $(gq $borgdir) && borg_log_chat=-1001179162919 borg_admins_file=$(gq ~/.config/borg/julia-admins) $(gq "$borg_python") $(gq $borgdir/start_server.py)'"
 #: These four get only the variables they need, and keep their session and downloads
 #: in ~/.local/state/borg/<bot>/ (betterborg's docs/bot_isolation.md). They run no zsh
 #: and do not hold the Redis admin password, so their Redis user is made here.
