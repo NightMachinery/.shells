@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.user.gpg-agent</string>
+
+	<!-- Does nothing when an agent is already running. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/gpgconf</string>
+		<string>--launch</string>
+		<string>gpg-agent</string>
+	</array>
+
+	<key>RunAtLoad</key>
+	<true/>
+
+	<!-- Desktop logins only, so the agent can show pinentry and reach the
+	     Keychain; an SSH login never runs this job. -->
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+
+	<!-- gpgconf exits at once; without this launchd may take the agent it
+	     started down with it. -->
+	<key>AbandonProcessGroup</key>
+	<true/>
+</dict>
+</plist>

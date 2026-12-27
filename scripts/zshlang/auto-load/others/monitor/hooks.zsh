@@ -1,6 +1,11 @@
 ##
 function lock-security {
-    killall gpg-agent || true
+    #: SIGHUP makes gpg-agent forget every cached passphrase but keep running.
+    #: Killing it instead let whatever used gpg next (an SSH login, cron, a tmux
+    #: pane) start the replacement in its own session. The desktop session starts
+    #: the agent at login: launchers/gpg-agent/.
+    #: A passphrase saved in the Keychain is still fetched again without asking.
+    killall -HUP gpg-agent || true
 }
 ##
 function h-hook-deluna {
