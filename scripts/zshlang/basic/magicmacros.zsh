@@ -47,8 +47,9 @@ function m_doc() {
     : 'Usage: m_doc <original-args> <name-of-script> <text-to-prepend-to-help> <help> ...
 Just use the alias `mdoc`.'
 
-    print -r -- "! { [[ ${(q+)1} == '-h' ]] || [[ ${(q+)1} == '--help' ]] } || {
-        color ${mdoc_col[@]:-blue} ${(q+)3}${(q+@)@[4,-1]} ; mret0 }"
+    #: `(qq)`, not `(q+)`: see [agfi:h-gquote-words].
+    print -r -- "! { [[ ${(qq)1} == '-h' ]] || [[ ${(qq)1} == '--help' ]] } || {
+        color ${mdoc_col[@]:-blue} ${(qq)3}${(qq@)@[4,-1]} ; mret0 }"
 }
 alias mdoc='m_doc "$*" "$0" ""'
 alias mdocu='m_doc "$*" "$0" "Usage: $0 "'

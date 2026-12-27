@@ -5,7 +5,7 @@ export FZF_DEFAULT_OPTS='--bind '\''shift-up:toggle+up,shift-down:toggle+down,al
 alias ec='print -r --'
 alias ecn='print -rn --'
 function gquote() {
-    ec "${(q+@)@}"
+    ec "${(qq@)@}"
 }
 ###
 

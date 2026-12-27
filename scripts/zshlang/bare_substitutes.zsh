@@ -2,7 +2,7 @@
     ec() print -r -- "$@"
     ecerr() { ec "$@" 1>&2 }
     ecdbg() ecerr "$@"
-    gq() { ec "${(q+@)@}" }
+    gq() { ec "${(qq@)@}" }
 }
 (( $+functions[dvar] )) || function dvar() {
         local pre=''

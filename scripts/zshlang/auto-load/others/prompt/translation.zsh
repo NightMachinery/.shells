@@ -11,7 +11,7 @@ function h-define-translate-prompt {
 
     local instruction="Translate the following to ${lang}. Preserve the original's style and tone. Do not include any additional commentary."
     #: Not `aliasfn`: it mis-quotes the apostrophe in "original's".
-    functions[prompt-translate2${code}]="prompt-instruction-input ${(q+)instruction} \"\$@\""
+    functions[prompt-translate2${code}]="prompt-instruction-input ${(qq)instruction} \"\$@\""
     revaldbg aliassafe "2${code}=\\noglob llm-run prompt-translate2${code}" @RET
 }
 

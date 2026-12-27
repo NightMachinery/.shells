@@ -49,8 +49,28 @@ function return-code {
     return "${1:-$?}"
 }
 ##
+function h-gquote-words {
+    : "usage: h-gquote-words <word>...
+Quotes each <word> for \`eval\`, readably, into the array \`reply\`."
+    #: Not `(q+)`: zsh 5.9 writes U+009C and the byte 0x1C as an escape that
+    #: swallows the next character, so a crafted word (a file name, say) could
+    #: close its own quotes and run code. A word stays bare only when it is made
+    #: of these ASCII characters, or is exactly `!`, which negates a command.
+    #: [agfi:gquote] in brishzq.zsh has the same rule.
+    reply=()
+    local __gqw
+    for __gqw in "$@" ; do
+        if [[ "${__gqw}" == '!' || ( -n "${__gqw}" && "${__gqw}" != *[^A-Za-z0-9_./,:@%+-]* ) ]] ; then
+            reply+=( "${__gqw}" )
+        else
+            reply+=( "${(qq)__gqw}" )
+        fi
+    done
+}
 function gquote-simple() {
-    ec "${(q+@)@}"
+    local -a reply
+    h-gquote-words "$@"
+    ec "${reply[@]}"
     # @warn This doesn't quote global aliases:
     # `ec '@RET'`
     # `reval ec '@RET'`
@@ -63,7 +83,9 @@ function gquote() {
     fi
 
     # the first term can be an alias and so we do not quote it using double-quotes. The rest of the terms are not allowed to be global aliases and are all quoted using double quotes.
-    ec "${(q+@)@[1]}" "${(qq@)@[2,-1]}" # @did_I_break_sth? Wed May 26 16:34:57 2021
+    local -a reply
+    h-gquote-words "$1"
+    ec "${reply[1]}" "${(qq@)@[2,-1]}" # @did_I_break_sth? Wed May 26 16:34:57 2021
 }
 function gquote-to() {
     #: Fork-free `gquote`: assigns the quoted string to the variable named $1.
@@ -82,12 +104,13 @@ function gquote-to() {
         return 0
     fi
 
-    #: `gquote` is `ec "${(q+@)@[1]}" "${(qq@)@[2,-1]}"`, and `ec` is
+    #: `gquote` is `ec "${reply[1]}" "${(qq@)@[2,-1]}"`, and `ec` is
     #: `print -r --`, which joins its arguments with a single space. Building
     #: the same word list and joining reproduces that exactly, including the
     #: no-trailing-space case when only one argument was given.
-    local -a __gqt_parts
-    __gqt_parts=( "${(q+@)@[1]}" "${(qq@)@[2,-1]}" )
+    local -a __gqt_parts reply
+    h-gquote-words "$1"
+    __gqt_parts=( "${reply[1]}" "${(qq@)@[2,-1]}" )
     typeset -g "${__gqt_name}"="${(j: :)__gqt_parts}"
 }
 

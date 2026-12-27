@@ -2,7 +2,11 @@
 
 alias gq=gquote
 gquote () {
-    print -r -- "${(q+@)@[1]}" "${(qq@)@[2,-1]}"
+    if [[ "$1" == '!' ]] ; then
+        print -r -- '!' "${(qq@)@[2,-1]}"
+    else
+        print -r -- "${(qq@)@}"
+    fi
 }
 
 silence () {
