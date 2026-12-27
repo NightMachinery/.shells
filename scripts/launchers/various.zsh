@@ -29,7 +29,6 @@ tmuxnew serve-dl-webdav-rclone rclone serve webdav ~/Downloads/ --read-only --ad
 # tmuxnewsh2 v2-socks v2ray -config $NIGHTDIR/configFiles/v2ray/socks_eva.json
 
 # tmuxnew vless xray -config ~/vless.json
-tmuxnew vless-reality xray -config ~/vless_reality_server.json
 # eva-cdn-server: now the systemd unit svc-xray-cdn
 
 # tmuxnew gost-ssh gost -L ssh://alice:unfamed-scaum-contagiosity-bimodal-anthranoyl@:8104
