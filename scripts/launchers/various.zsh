@@ -43,15 +43,14 @@ borg_python="$(realpath2 python3)"
 # tmuxnewsh2 juliaX borg_brish_count=0 python stdborg.py # for testing iterations quickly
 #: Only julia logs to the alicization channel; the other bots log to the first admin they resolve.
 #: borg_admins_file: the accounts that may command julia, one user id per line.
-tmuxnew julia "dash -c 'cd $(gq $borgdir) && borg_log_chat=-1001179162919 borg_admins_file=$(gq ~/.config/borg/julia-admins) $(gq "$borg_python") $(gq $borgdir/start_server.py)'"
+tmuxnew julia "dash -c 'cd $(gq $borgdir) && borg_log_chat=-1001179162919 borg_admins_file=$(gq ~/.config/borg/julia-admins) BORG_REDIS_PROVISION=0 $(gq "$borg_python") $(gq $borgdir/start_server.py)'"
 #: The chat, transcription, speech and paper bots are systemd units with users of their own:
 #: svc-borg-{chat,stt,tts,papers}. eva may stop, start and restart them without sudo; their
 #: log is `journalctl --namespace=borg -u svc-borg-chat`. Do not start them here as well:
 #: two processes on one session break its login.
 #: Gemini proxy disabled: eva reaches Google's Gemini and Vertex APIs directly (2026-10-12). If Google
 #: blocks eva again, add GEMINI_SPECIAL_HTTP_PROXY to the "env" of borg-chat and borg-stt in /srv/svc/etc/apps.json.
-#: For julia, whose Redis user is `borg`:
-"$borg_python" "$borgdir/uniborg/redis_auth.py"
+#: Julia's Redis user, `borg`, is defined in Redis's own configuration, so she needs no admin password.
 #: Deprecated: guest mode (@<bot> .a CMD, betterborg's docs/guest_mode.md) replaces inline.py, which no longer imports on python-telegram-bot 20.
 # tmuxnew julia_inline "dash -c 'cd $(gq $borgdir) && TELEGRAM_TOKEN=$(gq $TELEGRAM_TOKEN) $(gq "$(realpath2 python3)") $(gq $borgdir/disabled/inline.py)'"
 ##
