@@ -34,7 +34,7 @@ tmuxnewsh2 serve-dl caddy-run-garden run --config $NIGHTDIR/launchers/Caddyfile
 
 # tmuxnew vless xray -config ~/vless.json
 tmuxnew vless-reality xray -config ~/vless_reality_server.json
-tmuxnew eva-cdn-server xray run -config ~/.config/eva-cdn-server/config.json
+# eva-cdn-server: now the systemd unit svc-xray-cdn
 
 # tmuxnew gost-ssh gost -L ssh://alice:unfamed-scaum-contagiosity-bimodal-anthranoyl@:8104
 # tmuxnew gost-wss gost -L 'http+wss://alice:unfamed-scaum-contagiosity-bimodal-anthranoyl@:8103'
@@ -70,8 +70,7 @@ tmuxnew betterborg_llm_chat "dash -c 'cd $(gq $borgdir) && borg_session=session_
 ##
 # tmuxnewsh2 notes-hugo indir ~cod/hugo/notes-hugo hugo --bind="127.0.0.1" --baseURL="https://notes.lilf.ir" --appendPort=false --gc --port 1313 serve
 ##
-tmuxnewsh2 deluged deluged -d --ui-interface='127.0.0.1'
-tmuxnewsh2 deluge-web deluge-web -d --interface='127.0.0.1' --port='8666' --loglevel=info
+# deluged, deluge-web: now the systemd units svc-deluge and svc-deluge-web. Never start deluged by hand beside them.
 ##
 #: The tokens are expanded inside the pane (single quotes), where ~/.zshenv has
 #: loaded them, so they never appear in tmux's start command or in any argv.
