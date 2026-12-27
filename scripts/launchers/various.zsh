@@ -44,21 +44,14 @@ borg_python="$(realpath2 python3)"
 #: Only julia logs to the alicization channel; the other bots log to the first admin they resolve.
 #: borg_admins_file: the accounts that may command julia, one user id per line.
 tmuxnew julia "dash -c 'cd $(gq $borgdir) && borg_log_chat=-1001179162919 borg_admins_file=$(gq ~/.config/borg/julia-admins) $(gq "$borg_python") $(gq $borgdir/start_server.py)'"
-#: These four get only the variables they need, and keep their session and downloads
-#: in ~/.local/state/borg/<bot>/ (betterborg's docs/bot_isolation.md). They run no zsh
-#: and do not hold the Redis admin password, so their Redis user is made here.
-borg_path="${commands[ffmpeg]:h}:/usr/bin:/bin"
+#: The chat, transcription, speech and paper bots are systemd units with users of their own:
+#: svc-borg-{chat,stt,tts,papers}. eva may stop, start and restart them without sudo; their
+#: log is `journalctl --namespace=borg -u svc-borg-chat`. Do not start them here as well:
+#: two processes on one session break its login.
+#: Gemini proxy disabled: eva reaches Google's Gemini and Vertex APIs directly (2026-10-12). If Google
+#: blocks eva again, add GEMINI_SPECIAL_HTTP_PROXY to the "env" of borg-chat and borg-stt in /srv/svc/etc/apps.json.
+#: For julia, whose Redis user is `borg`:
 "$borg_python" "$borgdir/uniborg/redis_auth.py"
-function h-borg-bot {
-    tmuxnew "$1" "dash -c 'PATH=$(gq "$borg_path") BORG_REDIS_PROVISION=0 $(gq "$borg_python") $(gq $borgdir/deployment/run_bot.py) $2'"
-}
-h-borg-bot julia_papersonegai papersonegai
-#: Gemini proxy disabled: eva reaches Google's Gemini and Vertex APIs directly (2026-10-12), and nothing
-#: listens on 2080 since the 2026-10-05 reboot. If Google blocks eva again, add this next to BORG_REDIS_PROVISION above:
-#: GEMINI_SPECIAL_HTTP_PROXY=http://127.0.0.1:2080
-h-borg-bot betterborg_stt stt
-h-borg-bot betterborg_tts tts
-h-borg-bot betterborg_llm_chat llm_chat
 #: Deprecated: guest mode (@<bot> .a CMD, betterborg's docs/guest_mode.md) replaces inline.py, which no longer imports on python-telegram-bot 20.
 # tmuxnew julia_inline "dash -c 'cd $(gq $borgdir) && TELEGRAM_TOKEN=$(gq $TELEGRAM_TOKEN) $(gq "$(realpath2 python3)") $(gq $borgdir/disabled/inline.py)'"
 ##
