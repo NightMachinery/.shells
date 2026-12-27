@@ -70,7 +70,7 @@ tmuxnew betterborg_llm_chat "dash -c 'cd $(gq $borgdir) && borg_session=session_
 ##
 #: The tokens are expanded inside the pane (single quotes), where ~/.zshenv has
 #: loaded them, so they never appear in tmux's start command or in any argv.
-tmuxnew email-aggregator-bot zsh -c 'API_TOKEN="${emailaggbot_api_token}" DATABASE_NAME=~/mail_gather_database.db exec mail-gather-bot'
+#: The mail address bot is a system service on eva: svc-mail-gather.
 ##
 tmuxnew feed_updater1 zsh -c 'TSEND_TOKEN="${TSEND_TOKEN}" TSEND_BACKEND="${TSEND_BACKEND}" exec "${commands[python]}" "${commands[feed_updater1.py]}"'
 ##
