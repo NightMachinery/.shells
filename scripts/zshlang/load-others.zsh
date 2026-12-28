@@ -12,4 +12,7 @@ run-on-each source \
     "$NIGHTDIR"/zshlang/plugins/psiphon/psiphon.plugin.zsh \
     "$NIGHTDIR"/zshlang/plugins/paqet/paqet.plugin.zsh
 
+#: Private functions, where that repository is cloned. See AGENTS.md, "Private Data".
+psource ~/witching/zsh/witching.plugin.zsh
+
 psource "$NIGHTDIR/zshlang/last.zsh"
