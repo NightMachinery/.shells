@@ -60,6 +60,7 @@ if isDarwin ; then
     ##
     #: Hammerspoon: we run our fork of v1, DroppedSpoon. See its README:
     #: https://github.com/NightMachinery/droppedspoon
+    #: Without Xcode, copy the signed app from another Mac: docs/macos-workstation.md.
     ##
     #: Ends stale SSH rows in utmpx; idempotent. See docs/utmpx-stale-ssh.md.
     utmpx-clean-daemon-install

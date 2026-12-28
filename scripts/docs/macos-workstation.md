@@ -384,6 +384,33 @@ of the unmaintained Hammerspoon v1, instead of the Homebrew cask; its README
 covers building, signing and switching. It uses the same configuration and `hs`
 command, so everything here about Hammerspoon applies to it.
 
+A second Mac needs neither Xcode nor a signing certificate. Copy the installed,
+already signed app from a Mac that has it, and switch at the new Mac's screen:
+
+```sh
+ditto -c -k --keepParent /Applications/DroppedSpoon.app DroppedSpoon.zip  # on the first Mac
+ditto -x -k DroppedSpoon.zip /Applications                                # on the second
+codesign --verify --deep --strict /Applications/DroppedSpoon.app
+scripts/droppedspoon.zsh switch                                           # from the fork's checkout
+```
+
+macOS ties the permissions to the certificate that signed the app, so update the
+second Mac by copying again. An `install` there signs with another certificate,
+and the permissions have to be granted once more. `switch` only redirects an
+`hs` link that points to Hammerspoon; on a Mac that never had Hammerspoon, link
+`/Applications/DroppedSpoon.app/Contents/Frameworks/hs/hs` into the `PATH`.
+
+Then turn DroppedSpoon on under Privacy & Security > Accessibility, reload the
+configuration, and check that input can really be intercepted:
+
+```sh
+hs -c 'local t = hs.eventtap.new({hs.eventtap.event.types.flagsChanged}, function() return false end); t:start(); local ok = t:isEnabled(); t:stop(); return ok'
+```
+
+`hs.accessibilityState()` is not enough: in a process that was running when
+macOS withdrew the permission it still says `true`, while every new event tap
+fails with "Unable to create eventtap" and hyper works only now and then.
+
 Hammerspoon's config needs Lua 5.4 rocks `penlight`, `luaposix`,
 `lrexlib-PCRE2` and `redis-lua` (which installs LuaSocket). Use the per-user
 rock tree and the matching Lua version. Link
