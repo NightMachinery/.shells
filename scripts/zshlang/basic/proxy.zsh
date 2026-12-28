@@ -16,11 +16,7 @@ function pxs-create() {
     alias pxs="$pxs_env"
     alias pxs-local="local -x $pxs_env"
 }
-if isZii ; then
-    pxs-create 1078
-else
-    pxs-create
-fi
+pxs-create
 
 # alias pxs-maybe='isIran && pxs-local'
 alias pxs-maybe='proxy-auto-p && pxs-local'

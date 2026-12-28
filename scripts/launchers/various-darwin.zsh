@@ -94,8 +94,6 @@ if ot-enabled-p ; then
 fi
 ###
 if test -n "$NP_PASS1" ; then
-    # tmuxnew naive-zii naive --listen="socks://127.0.0.1:1080" --proxy="https://alice:$NP_PASS1@np.zii.lilf.ir" --log  --concurrency=4
-    ##
     # tmuxnew naive-arvan_1 naive --listen="socks://127.0.0.1:1080" --proxy="https://alice:$NP_PASS1@np.nightmachinery.ir" --log  --concurrency=4
 fi
 
@@ -113,12 +111,7 @@ if isMe ; then
     # To re-enable safely, bind to loopback: socks5://127.0.0.1:3081
     # tmuxnew direct-proxy gost -L socks5://0.0.0.0:3081 -L http://0.0.0.0:3087
     ##
-    # tmuxnew v2ray v2ray -config $nightNotes/private/configs/zii/v2ray/v1.zii.json
-    ##
     # tmuxnew v2ray-behy v2ray -config $nightNotes/private/configs/behy/v2ray/client.json
-    ##
-    # tmuxnewsh2 trojan trojan -c "$nightNotes"/private/configs/zii/trojan_client.json
-    # tmuxnew trojan-client-v1-zii trojan -c $nightNotes/private/configs/zii/trojan_client_v1.json
     ##
     # tmuxnew trojan-client-arvan_1 trojan -c $nightNotes/private/configs/arvan_1/trojan/client.json
     ##

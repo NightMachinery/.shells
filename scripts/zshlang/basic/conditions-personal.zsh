@@ -49,10 +49,6 @@ function isLilf {
     [[ "$(hostname)" == 'lilf.ir' ]]
 }
 
-function isZii {
-    [[ "$(hostname)" == 'mail2.lilf.ir' ]]
-}
-
 function isMBP {
     local host="$HOST"
     if test -z "$host"; then # for bash

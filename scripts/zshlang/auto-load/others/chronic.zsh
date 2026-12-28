@@ -104,7 +104,6 @@ function chronic-backup {
 
         backup-startupSh
 
-        # ziib-all
 
         # backup-rsync
     fi
