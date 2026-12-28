@@ -19,6 +19,30 @@ function backup-borg {
         return 1
     fi
 
+    # The owner's own logins and API keys stay out of the zip; other people's keys, which they
+    # gave to the bots, are kept. Without the owner's ids nothing can be told apart: no backup.
+    local admins_file="${borg_admins_file:-$HOME/.config/borg/julia-admins}"
+    local owner_ids=("${(@f)$(command grep -oE '^[0-9]+' "$admins_file" 2>/dev/null)}")
+    owner_ids=(${owner_ids:#})
+    if (( ${#owner_ids} == 0 )); then
+        ecerr "Error: No owner ids in '$admins_file'."
+        return 1
+    fi
+    whence sqlite3 &>/dev/null @TRET
+
+    local excludes=(
+        # Logins of the owner and of the bots
+        --exclude '/codex-pool' --exclude '/chatgpt-plan' --exclude '/redis-auth'
+        # Added below, without the owner's keys
+        --exclude '/llm_api_keys'
+        # Can be made again, or are kept elsewhere
+        --exclude '/wheels' --exclude '/tt_backups'
+    )
+    local id
+    for id in "${owner_ids[@]}"; do
+        excludes+=(--exclude "/antigravity/${id}")
+    done
+
     # Create a temporary directory for the backup process.
     local tmp_dir
     tmp_dir="$(gmktemp -d)" @TRET
@@ -42,7 +66,7 @@ function backup-borg {
         # First, check if there are any files to back up to avoid creating an empty archive.
         # We capture the output of fd to test if it's empty.
         local file_list
-        file_list="$(fd --type f --exclude 'log' --exclude '*.lock' .)" @TRET
+        file_list="$(fd --type f --exclude 'log' --exclude '*.lock' "${excludes[@]}" .)" @TRET
         if [[ -z "$file_list" ]]; then
             # We are in a subshell, so `return` won't work as expected.
             # We exit with a special code that the parent can check.
@@ -64,6 +88,21 @@ function backup-borg {
     elif (( subshell_ret != 0 )); then
         ecerr "Error: Failed to create zip archive."
         return $subshell_ret
+    fi
+
+    local keys_db="llm_api_keys/llm_api_keys.db"
+    if [[ -e "$source_dir/$keys_db" ]]; then
+        command mkdir -p "$tmp_dir/${keys_db:h}" @RET
+        command sqlite3 "$source_dir/$keys_db" ".backup '$tmp_dir/$keys_db'" @RET
+        # By value, as someone else may use one of the owner's keys.
+        # `secure_delete` and `VACUUM`: the deleted keys must not stay in the file's free pages.
+        command sqlite3 -bail "$tmp_dir/$keys_db" "PRAGMA secure_delete=ON; DELETE FROM user_api_keys WHERE api_key IN (SELECT api_key FROM user_api_keys WHERE user_id IN (${(j:,:)owner_ids})); PRAGMA journal_mode=DELETE; VACUUM;" >/dev/null @RET
+        ( cd "$tmp_dir" && command zip -q "$zip_path" "$keys_db" ) || return $?
+    fi
+
+    if bool "${borg_backup_dry_run:-}"; then
+        command mv "$zip_path" "${borg_backup_dry_run_dir:-$PWD}/" @RET
+        return 0
     fi
 
     # Send the created backup file via Telegram.
