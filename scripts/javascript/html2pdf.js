@@ -13,7 +13,7 @@ class Webpage {
         const waitTill = { timeout: 120000, waitUntil: ['networkidle0', 'domcontentloaded'] }
         await page.goto(url, waitTill);
         const timeout = 10000;
-        await page.waitForTimeout(timeout);
+        await new Promise((resolve) => setTimeout(resolve, timeout));
         const pdfConfig = {
             // path: 'url.pdf', // Saves pdf to disk. (Orthogonal to the byte buffer output.)
 

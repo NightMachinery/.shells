@@ -16,7 +16,7 @@ puppeteer.use(StealthPlugin());
     const waittill = {timeout: 300000, waitUntil:  ['networkidle2', 'domcontentloaded']}
     await page.goto(url, waittill);
     // await page.waitForNavigation(waittill);
-    await page.waitFor(30000);
+    await new Promise((resolve) => setTimeout(resolve, 30000));
     // await page.repl()
     const finalurl = await page.url();
     console.log(finalurl);

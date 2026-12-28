@@ -71,7 +71,7 @@ puppeteer.use(StealthPlugin());
                 previousHeight = await page.evaluate('document.body.scrollHeight');
                 await page.evaluate('window.scrollTo(0, document.body.scrollHeight)');
                 await page.waitForFunction(`document.body.scrollHeight > ${previousHeight}`); // functions that evaluate JavaScript on the page like page.waitForFunction generally have a 30 second timeout
-                await page.waitForTimeout(scrollDelay);
+                await setTimeout(scrollDelay);
 
                 i += 1
             }
