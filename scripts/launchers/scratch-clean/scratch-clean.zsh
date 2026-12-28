@@ -3,12 +3,13 @@
 #
 #   scratch-clean.zsh ROOT            # report only
 #   scratch-clean.zsh ROOT --apply    # move old entries to ROOT/.scratch-trash,
-#                                     # and delete what has been there a week
+#                                     # and delete what has been there a month
 #
 # An entry (a direct child of ROOT) is left alone when anything in it changed
 # in the last $scratch_clean_days (14) days, when a program has a file in it
 # open, when it holds git work that exists nowhere else, or when a line of
-# ROOT/.scratch-keep names it ('#' starts a comment).
+# ROOT/.scratch-keep names it ('#' starts a comment). ROOT's own AGENTS.md and
+# CLAUDE.md always stay.
 
 emulate -L zsh
 setopt extended_glob null_glob glob_dots pipe_fail no_unset
@@ -17,7 +18,7 @@ umask 077
 root="${${1:?usage: scratch-clean.zsh ROOT [--apply]}:A}"
 mode="${2:-}"
 days="${scratch_clean_days:-14}"
-trash_days="${scratch_clean_trash_days:-7}"
+trash_days="${scratch_clean_trash_days:-30}"
 trash="${root}/.scratch-trash"
 now="$(command date +%s)"
 
@@ -86,7 +87,7 @@ done
 
 for entry in "$root"/* ; do
     name="${entry:t}"
-    [[ "$name" == (.scratch-trash|.scratch-keep|.DS_Store) ]] && continue
+    [[ "$name" == (.scratch-trash|.scratch-keep|.DS_Store|AGENTS.md|CLAUDE.md) ]] && continue
     if (( ${+keep[$name]} )) ; then
         print -r -- "keep     ${name}: on the keep list"
         continue

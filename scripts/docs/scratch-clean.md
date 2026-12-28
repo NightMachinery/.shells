@@ -12,13 +12,17 @@ for one task do not pile up for months.
 
 An entry is a direct child of `ROOT`. One that nothing has changed in for 14
 days moves to `ROOT/.scratch-trash/<date>/`, on the same drive, and is deleted
-a week later. To undo a move, move the entry back before then. Moving it back
-does not make it new, so add it to the keep list too.
+by the first run at least 30 days later. To undo a move, move the entry back
+before then. Moving it back does not make it new, so add it to the keep list
+too.
 
 ## What stays
 
 - Anything named in `ROOT/.scratch-keep`, one name per line; `#` starts a
   comment.
+- `AGENTS.md` and `CLAUDE.md` directly in `ROOT`: they tell agents these rules.
+  Links to them in `ROOT/.scratch-trash/` stay too, since only its dated folders
+  are ever deleted. Write them by hand; the installer does not.
 - An entry a program has a file open in.
 - An entry with git work that exists nowhere else: uncommitted or untracked
   files, a stash, or commits on no remote. Linked worktrees, and repositories
