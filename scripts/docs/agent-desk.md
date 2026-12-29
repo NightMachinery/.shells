@@ -59,8 +59,12 @@ answered.
     id, so one question never replaces another, and the group is the handle.
     The title is the item's title; the body is its path and level, plus
     `@host` for an item merged from another machine. All of them respect Do
-    Not Disturb, blocked questions included. Clicking runs
-    `agent-desk open <id>`.
+    Not Disturb, blocked questions included. Clicking hands the item's
+    dashboard page straight to the tab switcher below (or to `open` without
+    it), with no shell in between: going through `agent-desk open <id>`
+    started this zsh setup again and took 3 to 6 s. Only a done report with
+    a report file, and a desk without a dashboard address, still run
+    `agent-desk open <id>`. A card raised earlier keeps its old action.
   - `remote`: one rich Telegram message through [agfi:tsend-tracked]: the
     item's title, its path, what it is, the agent's title, a link to its
     page on the dashboard, and the body folded under "Details" (cut at

@@ -59,7 +59,30 @@
     check body "${card[4]}" 'example-proj/rerun-nov/coord · blocked'
     check blocked-respects-dnd "${card[5]}" n
     check no-tlg-through-notif "${card[6]}" n
-    check click "${card[7,-1]}" '/opt/example/bin/agent-desk open q-7f3a'
+    local page='https://desk.example.net/#/p/example-proj/rerun-nov/coord?item=q-7f3a'
+    local done_report="${fixture}/report.org"
+    print -r -- report > "${done_report}"
+    function click-of {
+        #: [KIND LEVEL [JQ_FILTER]]: what a click on that item's card runs.
+        payload "$1" "$2" true | command jq --compact-output --arg report "${done_report}" "${3:-.}" |
+            agent-desk-notify >/dev/null || exit 1
+        local -a card=("${(@f)$(<"${fixture}/card")}")
+        print -r -- "${card[7,-1]}"
+    }
+    if isDarwin ; then
+        #: A click must not start this shell again: it goes straight to the browser.
+        local agent_desk_tabs_app="${fixture}/Tabs.app"
+        check click-without-helper "$(click-of ask blocked)" "/usr/bin/open ${page}"
+        command mkdir -p "${agent_desk_tabs_app}/Contents/MacOS"
+        print -r -- '' > "${agent_desk_tabs_app}/Contents/MacOS/agent-desk-tabs"
+        command chmod +x "${agent_desk_tabs_app}/Contents/MacOS/agent-desk-tabs"
+        check click-helper "$(click-of ask blocked)" "/usr/bin/open -n -g -a ${agent_desk_tabs_app} --args ${page}"
+        check click-new-tab "$(agent_desk_open_reuse_tab=n ; click-of ask blocked)" "/usr/bin/open ${page}"
+        check click-done-without-report "$(click-of done '')" "/usr/bin/open -n -g -a ${agent_desk_tabs_app} --args ${page}"
+    fi
+    check click-done-report "$(click-of done '' '.event.meta.report = $report')" '/opt/example/bin/agent-desk open q-7f3a'
+    check click-no-dashboard "$(click-of ask blocked 'del(.url)')" '/opt/example/bin/agent-desk open q-7f3a'
+    check click-odd-address "$(click-of ask blocked '.url = "-a Calculator"')" '/opt/example/bin/agent-desk open q-7f3a'
     check desktop-sends-no-telegram "$(tsend-calls)" ''
 
     payload ask blocked false | agent-desk-notify >/dev/null || exit 1

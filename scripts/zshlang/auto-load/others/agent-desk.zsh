@@ -303,6 +303,27 @@ function agent-desk-notify {
     esac
 }
 
+function h-agent-desk-click-argv {
+    #: Sets the caller's `notif_on_click' from its `f': what a click on the
+    #: card runs. A dashboard page is opened by the program itself, never
+    #: through `agent-desk open', which starts this whole shell again and
+    #: took 3 to 6 s per click; the tab helper starts in about 0.05 s. Other
+    #: items (a done report's file, a desk without a dashboard) still need
+    #: [agfi:agent-desk-open].
+    ##
+    if isDarwin && [[ "${f[url]}" == http(|s)://* ]] &&
+        ! [[ "${f[kind]}" == done && -n "${f[report]}" && -e "${f[report]}" ]] ; then
+        if bool "${agent_desk_open_reuse_tab}" && [[ -x "${agent_desk_tabs_app}/Contents/MacOS/agent-desk-tabs" ]] ; then
+            #: As in [agfi:h-agent-desk-open-tab].
+            notif_on_click=( /usr/bin/open -n -g -a "${agent_desk_tabs_app}" --args "${f[url]}" )
+        else
+            notif_on_click=( /usr/bin/open "${f[url]}" )
+        fi
+    elif test -n "${f[bin]}" ; then
+        notif_on_click=( "${f[bin]}" open "${f[display]}" )
+    fi
+}
+
 function h-agent-desk-notify-desktop {
     #: One group per event id, so one question never replaces another, and
     #: [agfi:agent-desk-dismiss] can take back exactly this card. The group is
@@ -322,7 +343,7 @@ function h-agent-desk-notify-desktop {
     local group="agent-desk-${f[id]}"
 
     local -a notif_on_click=()
-    test -n "${f[bin]}" && notif_on_click=( "${f[bin]}" open "${f[display]}" )
+    h-agent-desk-click-argv
     notif_app=desk notif_ignore_dnd_p=n notif_tlg=n \
         notif_group="${group}" notif_title="${title}" \
         notif_body="${body}" notif_subtitle='' notif_image='' \
