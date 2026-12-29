@@ -39,7 +39,7 @@ if "connect" in asked:
     except (OSError, ValueError): print("failed to connect")
     else: print("connected to localhost:5791")
 elif "sys.boot_completed" in asked: print("1")
-elif "ls -d /sdcard/Download" in asked: print("/sdcard/Download")
+elif "ls -d /sdcard/Documents" in asked: print("/sdcard/Documents")
 elif "ping" in asked: print("1 packets transmitted, 1 received, 0% packet loss, time 0ms")
 elif "date +%s" in asked:
     print(int(time.time()) - phone["late"])
@@ -55,11 +55,13 @@ elif "input tap" in asked:
     phone["at"] += 1
     keep(phone)
 elif "logcat -d -v brief" in asked:
-    if phone["at"] >= 2: print("I/Finsky  ( 99): [1] VerifyApps: Verification package=org.example.one, id=4, response=%d, upload_requested=false" % phone["response"])
-    if phone["at"] >= 3 and phone["scan"]: print('I/Finsky  ( 99): [1] VerifyApps: JIT scan response: {{"verdict":"%s"}}' % phone["scan"])
+    if phone["at"] >= 3: print("I/Finsky  ( 99): [1] VerifyApps: Verification package=org.example.one, id=4, response=%d, upload_requested=false" % phone["response"])
+    if phone["at"] >= 3 and phone["big"]: print("I/Finsky  ( 99): [1] VerifyApps: SAB upload size limit exceeded. SAB size is 19613467 bytes.")
+    if phone["at"] >= 4 and phone["scan"]: print('I/Finsky  ( 99): [1] VerifyApps: JIT scan response: {{"verdict":"%s"}}' % phone["scan"])
 '''
 
-SCREENS = [["Files in Downloads", "app.apk"], ["One", "Cancel", "Install"],
+SCREENS = [["Files in Documents", "app.apk"], ["Your phone is more vulnerable to unknown apps", "Cancel", "Continue"],
+           ["Install this app?", "One", "Cancel", "Install"],
            ["App scan recommended", "More details", "Scan app", "Don't install app"], ["Scanning…"]]
 
 
@@ -80,8 +82,8 @@ class ScanTest(unittest.TestCase):
         path.write_text(text)
         path.chmod(0o755)
 
-    def phone(self, response=9, scan='SAFE', late=0, left=()):
-        state = dict(screens=SCREENS, at=0, tapped=[], response=response, scan=scan, late=late, left=left)
+    def phone(self, response=9, scan='SAFE', late=0, left=(), big=False, screens=SCREENS):
+        state = dict(screens=screens, at=0, tapped=[], response=response, scan=scan, late=late, left=left, big=big)
         (self.home / 'phone.json').write_text(json.dumps(state))
 
     def begin(self, *arguments, **constants):
@@ -117,7 +119,7 @@ class ScanTest(unittest.TestCase):
         self.phone()
         code, said, err = self.end(self.begin())
         self.assertEqual((code, said), (0, "Google has scanned this APK, so your phone shouldn't ask to scan it."), err)
-        self.assertEqual(self.tapped(), ['app.apk', 'Install', 'Scan app'])
+        self.assertEqual(self.tapped(), ['app.apk', 'Continue', 'Install', 'Scan app'])
         self.assertFalse(self.runs())
 
     def test_a_phone_that_wakes_up_in_the_past_is_given_time_to_notice(self):
@@ -136,7 +138,7 @@ class ScanTest(unittest.TestCase):
             self.phone(response=response)
             code, said, err = self.end(self.begin())
             self.assertEqual((code, said), (0, "Google already knew this APK, so your phone shouldn't ask to scan it."), err)
-            self.assertEqual(self.tapped(), ['app.apk', 'Install'])
+            self.assertEqual(self.tapped(), ['app.apk', 'Continue', 'Install'])
 
     def test_what_google_does_not_like_is_said(self):
         self.phone(scan='UNSAFE')
@@ -146,6 +148,25 @@ class ScanTest(unittest.TestCase):
         code, said, _ = self.end(self.begin())
         self.assertEqual((code, said), (1, "Google's scan flagged this APK (answer 3). Your phone may refuse to install it."))
         self.assertFalse(self.runs())
+
+    def test_one_that_is_too_big_for_the_scan_is_not_said_to_be_known(self):
+        self.phone(big=True, screens=[*SCREENS[:3], ['App installed', 'One', 'Done', 'Open']])
+        code, said, _ = self.end(self.begin())
+        self.assertEqual((code, said), (1, "Not shown to Google: its 19 MB of code are more than Google's scan takes. Your phone may ask to scan this APK."))
+
+    def test_an_apk_whose_scan_broke_off_is_not_said_to_be_known(self):
+        self.phone(scan='')
+        self.assertEqual(self.end(self.begin(LIMIT=8))[0], 1)
+        for _ in range(2):
+            self.phone(response=15)
+            code, said, _ = self.end(self.begin())
+            self.assertEqual((code, said), (1, 'Not shown to Google: an earlier try broke off, and a second one does not count for Google. '
+                                               'Your phone may ask to scan this APK.'))
+        # Unless Google has it scanned after all.
+        self.phone()
+        self.assertEqual(self.end(self.begin())[0], 0)
+        self.phone(response=15)
+        self.assertEqual(self.end(self.begin())[0], 0)
 
     def test_a_second_scan_waits_for_its_turn_and_gives_up(self):
         self.phone()
@@ -162,11 +183,11 @@ class ScanTest(unittest.TestCase):
         self.wait_until(lambda: 'Scan app' in self.tapped())
         self.assertTrue(self.runs())
         running.send_signal(signal.SIGTERM)
-        self.assertEqual(self.end(running)[:2], (1, 'Not shown to Google: it was stopped. Your phone will ask to scan this APK.'))
+        self.assertEqual(self.end(running)[:2], (1, 'Not shown to Google: it was stopped. Your phone may ask to scan this APK.'))
         self.assertFalse(self.runs())
 
         self.phone(scan='')
-        self.assertEqual(self.end(self.begin(LIMIT=6))[:2], (1, 'Not shown to Google: it took too long. Your phone will ask to scan this APK.'))
+        self.assertEqual(self.end(self.begin(LIMIT=6))[:2], (1, 'Not shown to Google: it took too long. Your phone may ask to scan this APK.'))
         self.assertFalse(self.runs())
 
     def test_the_phone_is_off_when_the_scan_is_killed(self):
@@ -191,10 +212,10 @@ class ScanTest(unittest.TestCase):
     def test_the_phones_system_is_taken_only_when_it_is_what_google_lists(self):
         archive = self.home / 'listed.zip'
         with zipfile.ZipFile(archive, 'w') as listed:
-            listed.writestr('arm64-v8a/system.img', 'not looked at')
-        image = self.home / 'sdk/system-images/android-36/google_apis_playstore/arm64-v8a'
+            listed.writestr('arm64/system.img', 'not looked at')
+        image = self.home / 'sdk/images/one/arm64'
         program = f'import sys; sys.path.insert(0, {str(PROGRAMS)!r}); import apk_play_protect_scan as scan; ' \
-                  f'scan.IMAGE_URL = {archive.as_uri()!r}; scan.IMAGE_SHA1 = sys.argv[1]; scan.get_image()'
+                  f'scan.IMAGE = "images/one/arm64"; scan.IMAGE_URL = {archive.as_uri()!r}; scan.IMAGE_SHA1 = sys.argv[1]; scan.get_image()'
 
         def get(digest):
             return subprocess.run([sys.executable, '-c', program, digest], env={'PATH': '/usr/bin:/bin', 'APK_SCAN_HOME': str(self.home)},
@@ -213,7 +234,7 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('the hidden phone ended by itself', said)
         code, said, _ = self.end(self.begin(self.home / 'gone.apk'))
-        self.assertEqual((code, said), (1, 'Not shown to Google: there is no such file. Your phone will ask to scan this APK.'))
+        self.assertEqual((code, said), (1, 'Not shown to Google: there is no such file. Your phone may ask to scan this APK.'))
 
 
 if __name__ == '__main__':

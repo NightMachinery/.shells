@@ -14,6 +14,7 @@ Exit status: 0 when Google knows the APK now, 75 when another scan was in the wa
 The last line on stdout is one sentence for a person. See docs/apk-play-protect-scan.md.
 """
 import argparse
+import base64
 import contextlib
 import fcntl
 import hashlib
@@ -41,9 +42,11 @@ SDK = pathlib.Path(
 AVD = "scan"
 SAVED = "ready"
 MEMORY_MB = 2048
-IMAGE = "system-images/android-36/google_apis_playstore/arm64-v8a"
-IMAGE_URL = "https://dl.google.com/android/repository/sys-img/google_apis_playstore/arm64-v8a-36_r07.zip"
-IMAGE_SHA1 = "5b91ef80a5eb60d7b7167528db259c2a12d20e9c"
+# A recent one: its Play Store updates itself within minutes. That of Android 16's image stayed at one from 2025, which does
+# not scan an app with more than 15 MB or so of code.
+IMAGE = "system-images/android-37.2/google_apis_playstore/arm64-v8a"
+IMAGE_URL = "https://dl.google.com/android/repository/sys-img/google_apis_playstore/arm64-v8a-37.2_r08.zip"
+IMAGE_SHA1 = "b8a193f175c25f0bd2041380a23999ca66c182b5"
 
 # Outside the range that adb looks through, and with an adb server of its own: other programs' `adb` never meets this phone.
 CONSOLE, ADBD, ADB_SERVER = 5790, 5791, 5792
@@ -51,11 +54,16 @@ CONSOLE, ADBD, ADB_SERVER = 5790, 5791, 5792
 FILES = "com.google.android.documentsui"
 INSTALLER = "com.google.android.packageinstaller"
 FILE = "app.apk"
-ON_PHONE = f"/sdcard/Download/{FILE}"
+# Not in Download: for a file there the installer asks whether the one who fetched it may install apps, and adb may not.
+FOLDER = "/sdcard/Documents"
+OPEN_FOLDER = "am start -a android.intent.action.VIEW -t vnd.android.document/directory " \
+              "-d content://com.android.externalstorage.documents/document/primary%3ADocuments"
+ON_PHONE = f"{FOLDER}/{FILE}"
 
 # What Play Protect writes to the log: its verdict on the file, and that of the scan.
 VERDICT = re.compile(r"VerifyApps: Verification package=([\w.]+), id=\d+, response=(\d+)")
 SCANNED = re.compile(r"VerifyApps: JIT scan response: (\{.*\})")
+TOO_BIG = re.compile(r"VerifyApps: SAB upload size limit exceeded. SAB size is (\d+)")
 NEVER_SEEN = 9
 KNOWN = (0, 15)
 
@@ -141,7 +149,7 @@ class Phone:
             return self.shell("getprop sys.boot_completed").strip() == "1"
 
         until(started, seconds, f"the hidden phone did not start within {seconds} s")
-        until(lambda: self.shell("ls -d /sdcard/Download").startswith("/sdcard"), 60, "the hidden phone's storage was not ready")
+        until(lambda: self.shell(f"mkdir -p {FOLDER} && ls -d {FOLDER}").startswith(FOLDER), 60, "the hidden phone's storage was not ready")
         # Without a network Play Protect asks nothing, which would look as if it knew the APK.
         until(lambda: " 0% packet loss" in self.shell("ping -c 1 -W 3 www.google.com"), 60, "the hidden phone had no network")
         # It wakes up at the time it was saved, when Google's certificates of today may not be valid yet.
@@ -204,22 +212,22 @@ class Phone:
                     found.append((text, (left + right) // 2, (top + bottom) // 2))
         return found
 
-    def tap(self, *texts, seconds, why):
-        """Taps the first of `texts` that shows."""
-        def tapped():
-            seen = self.screen()
-            for text, x, y in seen:
-                if text in texts:
-                    self.shell(f"input tap {x} {y}")
-                    note(f"tapped {text}")
-                    return True
-            # A phone that has only just started may be too slow for itself.
-            for text, x, y in seen:
-                if text == "Wait":
-                    self.shell(f"input tap {x} {y}")
-            return False
+    def press(self, *texts):
+        """Taps the first of `texts` that shows. False when none does."""
+        seen = self.screen()
+        for text, x, y in seen:
+            if text in texts:
+                self.shell(f"input tap {x} {y}")
+                note(f"tapped {text}")
+                return True
+        # A phone that has only just started may be too slow for itself.
+        for text, x, y in seen:
+            if text == "Wait":
+                self.shell(f"input tap {x} {y}")
+        return False
 
-        until(tapped, seconds, why)
+    def tap(self, *texts, seconds, why):
+        until(lambda: self.press(*texts), seconds, why)
 
     def logged(self, pattern):
         """The last that Play Protect wrote that is like `pattern`."""
@@ -261,21 +269,42 @@ def show_to_google(phone, apk):
     if phone.shell(f"stat -c %s {ON_PHONE}").strip() != str(apk.stat().st_size):
         raise Failed("the APK could not be copied to the hidden phone")
     phone.shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{ON_PHONE}")
-    phone.shell("logcat -c")
-    phone.shell(f"am force-stop {INSTALLER}; am force-stop {FILES}; am start -a android.intent.action.VIEW_DOWNLOADS")
+    phone.shell(f"logcat -c; am force-stop {INSTALLER}; am force-stop {FILES}; {OPEN_FOLDER}")
     phone.tap(FILE, seconds=40, why="the APK did not show up on the hidden phone")
-    phone.tap("Install", "Update", seconds=40, why="the hidden phone could not open the APK")
-    package, response = until(lambda: phone.logged(VERDICT), 60, "Google did not answer")
+
+    def answered():
+        """Goes past what the installer asks first, such as whether to continue with an unknown app."""
+        answer = phone.logged(VERDICT)
+        if not answer:
+            phone.press("Continue", "Install", "Update")
+        return answer
+
+    # Asked again about an APK whose scan did not come to its end, Google calls it known, though to this phone alone.
+    mark = HOME / "unfinished" / hashlib.sha256(apk.read_bytes()).hexdigest()
+    tried_before = mark.exists()
+    mark.parent.mkdir(exist_ok=True)
+    mark.touch()
+    package, response = until(answered, 90, "the hidden phone did not get to ask Google")
     note(f"Google's answer on {package}: {response}")
     if int(response) in KNOWN:
+        if tried_before:
+            raise Failed("an earlier try broke off, and a second one does not count for Google")
+        mark.unlink()
         return False
     if int(response) != NEVER_SEEN:
         raise Flagged(f"answer {response}")
-    phone.tap("Scan app", seconds=40, why="the question to scan the app did not come")
+
+    def scanning():
+        if size := phone.logged(TOO_BIG):
+            raise Failed(f"its {int(size) // 1_000_000} MB of code are more than Google's scan takes")
+        return phone.press("Scan app")
+
+    until(scanning, 40, "the question to scan the app did not come")
     result = json.loads(until(lambda: phone.logged(SCANNED), 150, "the scan did not end"))
     note(f"Google's scan: {result}")
     if result.get("verdict") != "SAFE":
         raise Flagged(str(result.get("verdict")))
+    mark.unlink()
     return True
 
 
@@ -320,12 +349,11 @@ def scan(apk):
 # --- Making the phone ---
 
 
-def made_up_apk(folder):
-    """A small app that nobody has seen: each has a random mark in it."""
+def made_up_apk(folder, megabytes=70):
+    """An app that nobody has seen, with as much code as a big one: random texts, of which no two are alike."""
     tools = max((SDK / "build-tools").iterdir(), key=lambda path: [int(number) for number in re.findall(r"\d+", path.name)])
     library = max((SDK / "platforms").glob("android-*/android.jar"), key=lambda path: [int(number) for number in re.findall(r"\d+", path.parent.name)])
     folder = pathlib.Path(folder)
-    mark = os.urandom(16).hex()
 
     def run(*command):
         done = subprocess.run([str(part) for part in command], cwd=folder, capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -338,14 +366,15 @@ def made_up_apk(folder):
         '<activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/>'
         '<category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>'
     )
-    (folder / "Main.java").write_text(
-        f'package org.example.madeup;\npublic class Main extends android.app.Activity {{ public static final String MARK = "{mark}"; '
-        "protected void onCreate(android.os.Bundle state) { super.onCreate(state); setTitle(MARK); } }\n"
-    )
+    (folder / "Main.java").write_text("package org.example.madeup;\npublic class Main extends android.app.Activity {}\n")
+    # Each text takes 45,000 bytes in the APK: letters for random bytes, which no packing makes smaller than those.
+    for number in range(megabytes * 1_000_000 // 45_000 // 8 + 1):
+        texts = "".join(f'String T{n} = "{base64.b64encode(os.urandom(45_000)).decode()}";\n' for n in range(8))
+        (folder / f"Texts{number}.java").write_text(f"package org.example.madeup;\ninterface Texts{number} {{\n{texts}}}\n")
     run(tools / "aapt2", "link", "-I", library, "--manifest", "AndroidManifest.xml", "-o", "bare.apk")
-    run("javac", "-source", "11", "-target", "11", "-nowarn", "-Xlint:-options", "-classpath", library, "-d", "classes", "Main.java")
-    run(tools / "d8", "--min-api", "26", "--lib", library, "--output", ".", "classes/org/example/madeup/Main.class")
-    run("zip", "-q", "bare.apk", "classes.dex")
+    run("javac", "-source", "11", "-target", "11", "-nowarn", "-Xlint:-options", "-classpath", library, "-d", "classes", *folder.glob("*.java"))
+    run(tools / "d8", "--min-api", "26", "--lib", library, "--output", ".", *folder.glob("classes/org/example/madeup/*.class"))
+    run("zip", "-q", "bare.apk", *(dex.name for dex in folder.glob("classes*.dex")))
     run(tools / "zipalign", "-f", "4", "bare.apk", "aligned.apk")
     run("keytool", "-genkeypair", "-keystore", "key.jks", "-storepass", "madeup", "-alias", "key", "-keyalg", "EC", "-groupname",
         "secp256r1", "-validity", "3650", "-dname", "CN=Made up")
@@ -360,7 +389,7 @@ def get_image():
     # In place only when it is whole.
     with tempfile.TemporaryDirectory(dir=HOME) as folder:
         archive = pathlib.Path(folder) / "image.zip"
-        note("downloading the phone's system (about 1.8 GB)")
+        note("downloading the phone's system (2.3 GB)")
         urllib.request.urlretrieve(IMAGE_URL, archive)
         digest = hashlib.sha1()
         with open(archive, "rb") as file:
@@ -381,8 +410,9 @@ def make_phone():
         if not (HOME / "sdk" / part).exists():
             (HOME / "sdk" / part).symlink_to(SDK / part)
     folder = HOME / "avd" / f"{AVD}.avd"
-    folder.mkdir(parents=True, exist_ok=True)
-    (HOME / "avd" / f"{AVD}.ini").write_text(f"avd.ini.encoding=UTF-8\npath={folder}\ntarget=android-36\n")
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    (HOME / "avd" / f"{AVD}.ini").write_text(f"avd.ini.encoding=UTF-8\npath={folder}\ntarget={IMAGE.split('/')[1]}\n")
     settings = {
         "avd.ini.encoding": "UTF-8", "AvdId": AVD, "PlayStore.enabled": "yes", "abi.type": "arm64-v8a", "hw.cpu.arch": "arm64",
         "hw.cpu.ncore": 2, "hw.ramSize": MEMORY_MB, "disk.dataPartition.size": "6G", "hw.gpu.enabled": "yes", "hw.gpu.mode": "host",
@@ -397,18 +427,17 @@ def settle_and_save(phone, seconds):
     """Lets the phone update its Google parts, rehearses a scan, and keeps the state it is in then."""
     phone.shell(
         "svc power stayon true; wm dismiss-keyguard; for scale in window_animation transition_animation animator_duration; "
-        "do settings put global ${scale}_scale 0; done; "
-        # Whom Android takes an APK opened in the Files app to come from.
-        f"for app in {FILES} com.android.providers.downloads; do appops set $app REQUEST_INSTALL_PACKAGES allow; done"
+        "do settings put global ${scale}_scale 0; done"
     )
     note(f"letting it settle for {seconds} s")
     time.sleep(seconds)
+    note(f"its Play Store: {phone.shell('dumpsys package com.android.vending | grep -m1 versionName').strip()}")
     with tempfile.TemporaryDirectory(dir=HOME) as folder:
         if not show_to_google(phone, made_up_apk(folder)):
             raise Failed("the rehearsal went wrong: Google says it knows an app that was only just made up")
     # To the installer's end: its last words would else be in the saved state, and come up in the middle of a scan.
     phone.tap("Don't install", "Don’t install", "Cancel", seconds=20, why="the rehearsal's last question did not come")
-    phone.tap("Done", seconds=60, why="the rehearsal did not end")
+    phone.tap("Close", "Done", seconds=60, why="the rehearsal did not end")
     phone.shell(f"rm -f {ON_PHONE}; am force-stop {INSTALLER}; am force-stop {FILES}; input keyevent KEYCODE_HOME; logcat -c")
     time.sleep(5)
     phone.console(f"avd snapshot save {SAVED}", seconds=120)
@@ -472,13 +501,13 @@ def main():
             raise Failed("there is no such file")
         new = scan(asked.apk.resolve())
     except Busy:
-        print("Not shown to Google: another scan was still running. Your phone will ask to scan this APK.")
+        print("Not shown to Google: another scan was still running. Your phone may ask to scan this APK.")
         return 75
     except Flagged as problem:
         print(f"Google's scan flagged this APK ({problem}). Your phone may refuse to install it.")
         return 1
     except Failed as problem:
-        print(f"Not shown to Google: {problem}. Your phone will ask to scan this APK.")
+        print(f"Not shown to Google: {problem}. Your phone may ask to scan this APK.")
         return 1
     print("Google " + ("has scanned" if new else "already knew") + " this APK, so your phone shouldn't ask to scan it.")
     return 0
