@@ -64,17 +64,22 @@ func appleScriptString(_ s: String) -> String {
 enum Outcome { case reused, noTab, failed(String) }
 
 func reuseTab(browser: String, base: String, target: String) -> Outcome {
+    // Each round trip to the browser takes a frame of its (16 ms), so the
+    // addresses come in one per window, not one per tab, and the changes are
+    // sent without waiting for an answer.
     let source = """
     tell application id \(appleScriptString(browser))
         repeat with w in windows
-            set i to 0
-            repeat with t in tabs of w
-                set i to i + 1
-                if (URL of t) starts with \(appleScriptString(base)) then
-                    set URL of t to \(appleScriptString(target))
-                    set active tab index of w to i
-                    set index of w to 1
-                    activate
+            set us to URL of tabs of w
+            repeat with i from 1 to count of us
+                if (item i of us) starts with \(appleScriptString(base)) then
+                    set n to id of w
+                    ignoring application responses
+                        set URL of tab i of window id n to \(appleScriptString(target))
+                        set active tab index of window id n to i
+                        set index of window id n to 1
+                        activate
+                    end ignoring
                     return "reused"
                 end if
             end repeat
