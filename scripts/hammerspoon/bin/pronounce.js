@@ -48,7 +48,7 @@ function speak(utterance, volume) {
     const engine = $.AVAudioEngine.alloc.init, player = $.AVAudioPlayerNode.alloc.init;
     engine.attachNode(player);
 
-    let frames = 0, hz = 0, problem = null;
+    let frames = 0, hz = 0, problem = null, playing = false, latency = 0;
     synth.writeUtteranceToBufferCallback(utterance, buffer => {
         try { // what is thrown here would crash osascript
             const count = Number(buffer.frameLength);
@@ -60,7 +60,8 @@ function speak(utterance, volume) {
             }
             // As a plain call, a missing handler becomes a block that crashes.
             player.performSelectorWithObjectWithObject("scheduleBuffer:completionHandler:", buffer, $());
-            frames += count;
+            // On a busy Mac the queue can run dry, and the player's clock goes on.
+            frames = (playing ? Math.max(frames, played()) : frames) + count;
         } catch (error) { problem = error; }
     });
 
@@ -75,7 +76,6 @@ function speak(utterance, volume) {
         return time.isNil() ? 0 : Number(time.sampleTime);
     }
     const start = Date.now();
-    let playing = false, latency = 0;
     while (!written || (frames && played() < frames + latency)) {
         $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.02));
         if (problem) throw problem;
