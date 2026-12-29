@@ -105,6 +105,10 @@
         "$sent" == *'<details><summary>Details</summary>'*'Reuse the cache, or **regenerate** it?'*'</details>' ]] ||
         { print -ru2 -- "FAIL: remote text: ${sent}"; exit 1; }
 
+    # A picture placed in the text would make Telegram refuse the message.
+    check remote-pictures "$(h-agent-desk-link-ids '{}' <<<$'See ![One of three](att:2) and ![](att:x.png).\n![Web](https://example.net/a.png)\n`![kept](att:1)`')" \
+        $'See 🖼 One of three and 🖼 picture.\n🖼 [Web](https://example.net/a.png)\n`![kept](att:1)`'
+
     # Taking back: a card by its handle, an old card by its id, a Telegram
     # message by deleting it, or past 48 hours by editing it down.
     payload ask blocked true '' agent-desk-01JEXAMPLE0000000000000001 | agent-desk-dismiss || exit 1

@@ -382,7 +382,9 @@ function h-agent-desk-link-ids {
 Prints TEXT with each id mention named in REFS_JSON (the notify payload's
 refs: id to page URL) turned into a Markdown link [q-8tqk](url): plain
 mentions, and inline code spans that are exactly one id. Fenced code blocks,
-longer code spans and existing links are left as they are."
+longer code spans and existing links are left as they are. A picture placed
+in the text, ![what it shows](att:2), becomes its words: Telegram cannot load
+it, and refuses the whole message (RICH_MESSAGE_PHOTO_URL_INVALID)."
     command python3 -c '
 import json, re, sys
 refs = json.loads(sys.argv[1] or "{}")
@@ -395,12 +397,18 @@ def plain(s):
 def line(s):
     out, rest = [], s
     while rest:
-        m = re.search(r"`[^`]*`|\[[^\]]*\]\([^)]*\)", rest)
+        m = re.search(r"`[^`]*`|!?\[[^\]]*\]\([^)]*\)", rest)
         if not m:
             out.append(plain(rest))
             break
         out.append(plain(rest[:m.start()]))
         tok = m.group(0)
+        if tok.startswith("!"):
+            words, url = tok[2:-1].split("](", 1)
+            words = words.strip() or "picture"
+            out.append("🖼 " + ("[%s](%s)" % (words, url) if re.match("https?://", url) else words))
+            rest = rest[m.end():]
+            continue
         inner = tok[1:-1] if tok.startswith("`") else None
         out.append("[%s](%s)" % (inner, refs[inner]) if inner in refs else tok)
         rest = rest[m.end():]
