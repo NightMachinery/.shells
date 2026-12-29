@@ -30,26 +30,74 @@ function bestVoice(language) {
     return found.length ? found[0].voice : null;
 }
 
+let written = false;
+ObjC.registerSubclass({
+    name: "PronounceEvents",
+    protocols: ["AVSpeechSynthesizerDelegate"],
+    methods: { "speechSynthesizer:didFinishSpeechUtterance:": () => { written = true; } },
+});
+
+// Not speakUtterance: with a "natural" Siri voice, macOS 27.3 reports the end
+// as soon as the sound is computed, and stops the output 2.4 seconds later, or
+// at once when this process ends. So the voice writes its sound into buffers,
+// which are played here as they come. That also starts sooner.
+function speak(utterance, volume) {
+    const synth = $.AVSpeechSynthesizer.alloc.init;
+    const events = $.PronounceEvents.alloc.init; // the synthesizer does not keep it alive
+    synth.delegate = events;
+    const engine = $.AVAudioEngine.alloc.init, player = $.AVAudioPlayerNode.alloc.init;
+    engine.attachNode(player);
+
+    let frames = 0, hz = 0, problem = null;
+    synth.writeUtteranceToBufferCallback(utterance, buffer => {
+        try { // what is thrown here would crash osascript
+            const count = Number(buffer.frameLength);
+            if (!count) return;
+            if (!hz) {
+                hz = Number(buffer.format.sampleRate);
+                engine.connectToFormat(player, engine.mainMixerNode, buffer.format);
+                if (volume) engine.mainMixerNode.outputVolume = Number(volume);
+            }
+            // As a plain call, a missing handler becomes a block that crashes.
+            player.performSelectorWithObjectWithObject("scheduleBuffer:completionHandler:", buffer, $());
+            frames += count;
+        } catch (error) { problem = error; }
+    });
+
+    function play() {
+        const error = $();
+        if (!engine.startAndReturnError(error)) throw new Error(ObjC.unwrap(error.localizedDescription));
+        player.play;
+    }
+    function played() {
+        const now = player.lastRenderTime;
+        const time = now.isNil() ? now : player.playerTimeForNodeTime(now);
+        return time.isNil() ? 0 : Number(time.sampleTime);
+    }
+    const start = Date.now();
+    let playing = false, latency = 0;
+    while (!written || (frames && played() < frames + latency)) {
+        $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.02));
+        if (problem) throw problem;
+        if (playing && !engine.running) return; // the output device changed
+        if (!frames && Date.now() - start > 10000) throw new Error("speech did not start");
+        if (!playing && frames && (written || frames > hz / 4)) {
+            play();
+            playing = true;
+            latency = Number(engine.outputNode.presentationLatency) * hz; // long for Bluetooth
+        }
+    }
+}
+
 function run([language, voiceId, rate, volume]) {
     const data = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
     const text = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding);
-    let voice = voiceId ? $.AVSpeechSynthesisVoice.voiceWithIdentifier(voiceId) : bestVoice(language);
+    const voice = voiceId ? $.AVSpeechSynthesisVoice.voiceWithIdentifier(voiceId) : bestVoice(language);
     if (!voice || voice.isNil()) throw new Error("no voice for " + (voiceId || language));
 
     const utterance = $.AVSpeechUtterance.speechUtteranceWithString(text);
     utterance.voice = voice;
     if (rate) utterance.rate = Number(rate); // 0 to 1; the default is 0.5
-    if (volume) utterance.volume = Number(volume);
-    const synth = $.AVSpeechSynthesizer.alloc.init;
-    const wait = seconds => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(seconds));
-
-    synth.speakUtterance(utterance);
-    const start = Date.now();
-    while (!synth.speaking) {
-        if (Date.now() - start > 10000) throw new Error("speech did not start");
-        wait(0.02);
-    }
-    while (synth.speaking) wait(0.05);
-    wait(0.2); // let the output device play out its buffer
+    speak(utterance, volume);
     return ObjC.unwrap(voice.identifier);
 }

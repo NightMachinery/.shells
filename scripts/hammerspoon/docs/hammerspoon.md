@@ -2002,6 +2002,13 @@ so test through Hammerspoon. On macOS 14 only the *compact* Siri voices are visi
 the downloadable "Voice 1" to "Voice 4" (`gryphon-neural`) are hidden even from
 `osascript`, so install Anna (Premium) there instead.
 
+**Why it plays the sound itself.** With a "natural" Siri voice (measured with a German and
+an English one on macOS 27.3, 2026-12-29), `speakUtterance` reports the end as soon as the
+sound is computed. The output then stops after 2.4 seconds, or at once if the process ends:
+a sentence of 4.4 seconds lasted 0.3. Anna and the older Siri voices are not affected. So
+`bin/pronounce.js` lets the voice write its sound into buffers and plays those as they come,
+which also starts sooner.
+
 **Reading the selection.** Accessibility (`AXSelectedText`) is tried first. Apps
 that do not answer get a Cmd+C, and the clipboard is restored afterwards. It
 refuses only when the focused field is a password field, not whenever Secure
