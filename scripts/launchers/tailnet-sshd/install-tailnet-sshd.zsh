@@ -6,6 +6,11 @@
 #   ./install-tailnet-sshd.zsh              # install / re-install (idempotent)
 #   ./install-tailnet-sshd.zsh --uninstall  # stops it; keeps keys and settings
 #   ./install-tailnet-sshd.zsh --check
+#   ./install-tailnet-sshd.zsh --launcher   # start sshd through tailnet-sshd.c
+#
+# --launcher is for a Mac where SSH logins get "Operation not permitted" in
+# ~/Documents and macOS never asks. Later re-installs keep the launcher, and do
+# not rebuild it: a rebuilt one would have to be allowed again.
 #
 # Allow a client: from it, while it can still get in some other way,
 #   ssh-copy-id -t .config/tailnet-sshd/authorized_keys -i KEY.pub THIS_MAC
@@ -28,6 +33,7 @@ log="${HOME}/Library/Logs/tailnet-sshd.log"
 plist="${HOME}/Library/LaunchAgents/${label}.plist"
 domain="gui/$(id -u)"
 hybrid='ssh-mldsa44-ed25519'
+launcher="${HOME}/.local/libexec/tailnet-sshd"
 
 die() { print -ru2 -- "$*" ; exit 1 }
 (( EUID == 0 )) && die 'Run this as your normal user.'
@@ -42,6 +48,13 @@ case "${1:-}" in
         launchctl bootout "${domain}/${label}" 2>/dev/null
         command rm -f -- "$plist"
         exit 0 ;;
+    --launcher)
+        if [[ ! -x "$launcher" ]] ; then
+            command mkdir -p -- "${launcher:h}"
+            /usr/bin/clang -Os -Wall -Wextra -Werror -o "$launcher" "${0:A:h}/tailnet-sshd.c" &&
+                /usr/bin/codesign --force --sign - --identifier "$label" "$launcher" ||
+                { command rm -f -- "$launcher" ; die 'could not build the launcher' }
+        fi ;;
     '') ;;
     *) die "unknown argument: ${1}" ;;
 esac
@@ -86,6 +99,14 @@ Subsystem sftp internal-sftp"
 } > "$conf"
 /usr/sbin/sshd -t -f "$conf" || die 'sshd rejects the settings.'
 
+if [[ -x "$launcher" ]] ; then
+    args="<string>${launcher}</string>"
+else
+    args="<string>/usr/sbin/sshd</string><string>-D</string>
+		<string>-f</string><string>${conf}</string>
+		<string>-E</string><string>${log}</string>"
+fi
+
 command cat > "$plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -94,9 +115,7 @@ command cat > "$plist" <<P
 	<key>Label</key><string>${label}</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/sbin/sshd</string><string>-D</string>
-		<string>-f</string><string>${conf}</string>
-		<string>-E</string><string>${log}</string>
+		${args}
 	</array>
 	<key>RunAtLoad</key><true/>
 	<!-- sshd exits when Tailscale has no address yet; try again. -->
