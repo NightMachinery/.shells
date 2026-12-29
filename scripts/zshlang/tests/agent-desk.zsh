@@ -215,6 +215,12 @@ printf "%s\n" "$*" > "$FAKE_OPENED"' > "${fixture}/bin/open"
             AGENT_DESK_HOST=host-b command agent-desk sync status >/dev/null ||
             { print -ru2 -- 'FAIL: agent-desk refused the sync config'; exit 1; }
     fi
+    # A machine's own tables survive a rewrite.
+    print -r -- $'[[on_file]]\nname = "Scan"\nmatch = "*.apk"\ncommand = "scan \\"$1\\""' > "${fixture}/config3/agent-desk/config.local.toml"
+    XDG_CONFIG_HOME="${fixture}/config3" agent-desk-config-install --force >/dev/null || exit 1
+    cfg="$(<"${fixture}/config3/agent-desk/config.toml")"
+    [[ "$cfg" == *$'\n[[on_file]]\nname = "Scan"\nmatch = "*.apk"\ncommand = "scan \\"$1\\""' ]] ||
+        { print -ru2 -- "FAIL: local config: ${cfg}"; exit 1; }
     # What agent-desk's config loader refuses is refused before anything is written.
     function refused {
         XDG_CONFIG_HOME="${fixture}/refused" agent-desk-config-install "$@" 2>/dev/null &&

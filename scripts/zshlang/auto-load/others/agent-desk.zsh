@@ -24,7 +24,8 @@ the associative array agent_desk_sync_peers (host name to URL),
 agent_desk_host_listen and agent_desk_host_tailnet_port. Without sync peers
 it writes no [sync], and without either host value no [host], so agent-desk's
 defaults apply. Sync tokens are not configuration: pair machines with
-\`agent-desk sync token | agent-desk sync trust HOST'."
+\`agent-desk sync token | agent-desk sync trust HOST'. The tables in
+config.local.toml beside it, if there is one, go in at the end."
     #: Generated, not linked: clicks run under launchd, whose PATH finds
     #: Apple's /bin/zsh, which lacks the PCRE module our startup needs (see
     #: [agfi:h-agent-done-notify]). So the file names this machine's own zsh.
@@ -123,6 +124,8 @@ defaults apply. Sync tokens are not configuration: pair machines with
             "banner_off = $(h-agent-desk-toml-str "$z 'agent-desk-screen-banner off'")"
         )
     fi
+    local extra="${dir}/config.local.toml"
+    test -r "${extra}" && lines+=( '' "# From config.local.toml:" "$(<"${extra}")" )
     print -rl -- "${lines[@]}" > "${file}" @RET
     ec "${file}"
 }

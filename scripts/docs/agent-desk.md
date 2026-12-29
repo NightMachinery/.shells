@@ -31,6 +31,11 @@ installed), `--remote-label` or `agent_desk_remote_label` (default
 Telegram), and `--ssh-host HOST=TARGET` or the associative array
 `agent_desk_ssh_hosts`. Rerun it with `--force` after changing them.
 
+What only one machine has, such as an `[[on_file]]` step (agent-desk's usage
+guide, "A step on filed files"), goes in `~/.config/agent-desk/config.local.toml`,
+as whole tables. The installer adds that file at the end of `config.toml`, so
+`--force` keeps it. After editing it, rerun the installer with `--force`.
+
 Given the sync peers, it writes the desk sync (agent-desk's usage guide,
 "Desk sync") as well: `[sync.peers]` from `--sync-peer HOST=URL` or the
 associative array `agent_desk_sync_peers` (each machine's desk host name and
