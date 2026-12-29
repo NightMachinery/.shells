@@ -9,8 +9,9 @@ pronounceLanguage = "de-DE"
 --- A voice identifier, or nil for the best installed voice of the language.
 pronounceVoice = nil
 --- 0 to 1; the normal speed is 0.5. The scale is flat: 0.1 takes about 1.5 times
---- as long as 0.5, and 0 about 1.8 times.
-pronounceRate = 0.1
+--- as long as 0.5, and 0 about 1.8 times. nil is slow: 0.1, or 0 with a natural
+--- Siri voice, which speaks faster than the others.
+pronounceRate = nil
 pronounceVolume = nil
 
 local kAlertId = "pronounce"

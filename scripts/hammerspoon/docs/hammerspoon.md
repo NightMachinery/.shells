@@ -1983,8 +1983,8 @@ bindings beside them are untouched.
 `core/pronounce.lua` reads the selected text aloud in German. Pressing hyper+r
 again stops it; pressing it on another selection moves on to that. With nothing
 selected, it repeats the last text. Settings are
-at the top of the file: `pronounceLanguage`, `pronounceVoice`, `pronounceRate`,
-`pronounceVolume`.
+at the top of the file: `pronounceLanguage`, `pronounceVoice`, `pronounceRate`
+(slow by default, for learners), `pronounceVolume`.
 
 **Install a Siri voice once per Mac**, since macOS has no command for it: System
 Settings > Accessibility > Read & Speak (Spoken Content before macOS 26) >

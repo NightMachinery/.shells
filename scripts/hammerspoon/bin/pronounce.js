@@ -97,7 +97,10 @@ function run([language, voiceId, rate, volume]) {
 
     const utterance = $.AVSpeechUtterance.speechUtteranceWithString(text);
     utterance.voice = voice;
-    if (rate) utterance.rate = Number(rate); // 0 to 1; the default is 0.5
+    // 0 to 1; 0.5 is normal. A natural Siri voice speaks faster than the others, and even at 0
+    // it is a little faster than Anna (Premium) at 0.1.
+    const slow = ObjC.unwrap(voice.identifier).includes(".siri.natural.") ? 0 : 0.1;
+    utterance.rate = rate ? Number(rate) : slow;
     speak(utterance, volume);
     return ObjC.unwrap(voice.identifier);
 }
