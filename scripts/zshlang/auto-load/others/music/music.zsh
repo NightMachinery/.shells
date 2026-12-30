@@ -29,6 +29,34 @@ function hearinvisible-fast() {
 }
 @opts-setprefix hearinvisible-fast hear
 
+function hear-sox {
+    : "usage: hear-sox <gain-db> [<sox-option> ...] <file> ...
+Applies the sox options and gain, then plays the result once."
+
+    local gain="$1"
+    assert-args gain @RET ; shift
+
+    if ! isDarwin ; then
+        command play "$@" -G gain "$gain"
+        return $?
+    fi
+
+    #: Never let sox open the speakers on macOS. Its coreaudio driver calls
+    #: AudioDeviceStart while holding the lock its own audio callback needs, so
+    #: `play' occasionally deadlocks at startup and never exits. CoreAudio keeps
+    #: waiting for that dead client, which makes the audio of EVERY app stutter
+    #: and repeat until the process is killed. sox_ng has the same bug.
+    #: So sox only renders here, and afplay does the playing.
+    local rendered retcode=0
+    rendered="$(gmktemp --suffix=.wav)" @RET
+    {
+        command sox -G "$@" "$rendered" gain "$gain" && command afplay "$rendered" || retcode=$?
+    } always {
+        command rm -f -- "$rendered"
+    }
+    return $retcode
+}
+
 function hearinvisible-playfast {
     local vol="${hear_volume:-${hear_v:-1}}" loudidle="${hear_loudidle}"
     if volume-mute-p || headphones-p || quiet-public-audio-p ; then
@@ -65,13 +93,12 @@ function hearinvisible-playfast {
         local file="${@[-1]}" # @hack
         local ext="${file:e}"
         if [[ "$ext" = m4a ]] ; then
-            #: `play' (from sox) does not support m4a (with our compile options at least)
+            #: sox does not support m4a (with our compile options at least)
             arr0 "$@" | filter0 test -e | inargs0 assert-dbg silent hear
         else
-            assert-dbg silent play "$@" -G gain "$vol"
+            assert-dbg silent hear-sox "$vol" "$@"
         fi
     )
-    # faster startup than ffplay (play from sox)
     } always {
         if bool $loudidle ; then
             if [[ "$vol_orig" != 100 ]] ; then

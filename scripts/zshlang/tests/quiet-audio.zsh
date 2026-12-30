@@ -126,13 +126,48 @@
     at_office=0 output_name=AirPods output_transport=Bluetooth
     expect-mode bell+notif
 
+    # On macOS sox may render but must never open the speakers: its coreaudio
+    # driver can deadlock and break the audio of every app.
+    (
+        command mkdir -p -- "${fixture}/bin" "${fixture}/tmp"
+        local cmd
+        for cmd in sox afplay play ; do
+            print -r -- '#!/bin/sh
+printf "%s\n" "${0##*/} $*" >> "$HEAR_SOX_LOG"
+[ "${0##*/}" != "$HEAR_SOX_FAIL" ]' > "${fixture}/bin/${cmd}"
+            command chmod +x "${fixture}/bin/${cmd}"
+        done
+        path=( "${fixture}/bin" "${path[@]}" )
+        rehash
+        local -x HEAR_SOX_LOG="${fixture}/hear-sox" HEAR_SOX_FAIL=''
+        local out="${fixture}/tmp/out.wav"
+        function gmktemp { : > "$out"; ec "$out"; }
+
+        function isDarwin { return 0; }
+        expect-status hear-sox-darwin 0 hear-sox 1.3 --norm 'a b.wav'
+        check hear-sox-darwin-calls "$(<"$HEAR_SOX_LOG")" "sox -G --norm a b.wav ${out} gain 1.3"$'\n'"afplay ${out}"
+        [[ ! -e "$out" ]] || { print -ru2 -- 'FAIL: hear-sox left its rendered file'; exit 1; }
+
+        command rm -f -- "$HEAR_SOX_LOG"
+        HEAR_SOX_FAIL=sox
+        expect-status hear-sox-render-failure 1 hear-sox 1 bad.wav
+        check hear-sox-no-play-after-failure "$(<"$HEAR_SOX_LOG")" "sox -G bad.wav ${out} gain 1"
+        [[ ! -e "$out" ]] || { print -ru2 -- 'FAIL: hear-sox left its file after a failure'; exit 1; }
+
+        command rm -f -- "$HEAR_SOX_LOG"
+        HEAR_SOX_FAIL=''
+        function isDarwin { return 1; }
+        expect-status hear-sox-linux 0 hear-sox 1 --norm a.wav
+        check hear-sox-linux-calls "$(<"$HEAR_SOX_LOG")" 'play --norm a.wav -G gain 1'
+    ) || exit 1
+
     # Volume escalation must stay disabled, even when loudidle was requested.
     function volume-get { ec 30; }
     function volume-set { print -r -- "$1" >> "${fixture}/volume"; }
     function sharif-vc-p { return 1; }
     function trapexits { return 0; }
     function trapexits-release { return 0; }
-    function play { return 0; }
+    function hear-sox { return 0; }
     function assert-dbg { reval "$@"; }
     local hear_loudidle=y
     clock-set '2026-10-16 23:00:00'

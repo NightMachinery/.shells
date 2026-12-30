@@ -1396,12 +1396,13 @@ function reval-onhold {
         (
             ##
             # awaysh-bnamed "$id" @opts s 0 @ loop hearinvisible "$ONHOLD"
-            awaysh-bnamed "$id" play "$ONHOLD" repeat 999999999 # repeat is faster than loop
+            #: Not `play': see [agfi:hear-sox] on sox's playback deadlock.
+            awaysh-bnamed "$id" ffplay -nodisp -loglevel error -loop 0 "$ONHOLD"
             ##
             reval "$@"
         )
     } always {
-        # @raceCondition it's possible to kill the parent shell before the player has spawned, and then the player can go on live forever. Since switching to 'play' from mpv, this problem should have become somewhat mitigated
+        # @raceCondition it's possible to kill the parent shell before the player has spawned, and then the player can go on live forever. Since switching away from mpv, this problem should have become somewhat mitigated
         kill-marker $id
         awaysh-bnamed KILLER eval "sleep 1 && kill-marker $id"
     }
@@ -1539,7 +1540,7 @@ function bell-m-beeps() {
     
     perl -e 'for($i=0;;$i++){
     print pack("n", ((($i*($i>>8|$i>>9)&46&$i>>8))^($i&$i>>13|$i>>6)));
-}' | silent play -c 1 -b 8 -e unsigned -t raw -r 8k -
+}' | silent ffplay -nodisp -loglevel error -f u8 -ar 8000 -ch_layout mono -i - #: not `play', see [agfi:hear-sox]
 }
 ##
 function warn-posture() {
