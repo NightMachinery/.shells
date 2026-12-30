@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Restart sshd-hybrid.service when Homebrew has replaced its OpenSSH.
+#
+# sshd starts a helper (sshd-session) from its own versioned folder for every
+# new connection. An upgrade deletes that folder, so the running server then
+# refuses every new login until it is restarted. Open sessions survive the
+# restart (KillMode=process). Started by sshd-hybrid-refresh.path and .timer.
+set -uo pipefail
+pre=/home/linuxbrew/.linuxbrew/opt/openssh
+dir=$HOME/.sshd-hybrid
+unit=sshd-hybrid.service
+port=$(awk '$1 == "Port" { print $2; exit }' "$dir/sshd_config")
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+
+running() {
+  local pid
+  pid=$(systemctl --user show "$unit" -p MainPID --value)
+  readlink "/proc/$pid/exe"  # ends in " (deleted)" once the file is gone
+}
+installed() { readlink -f "$pre/sbin/sshd"; }
+# A host key only arrives when the server could start its helper.
+answers() { "$pre/bin/ssh-keyscan" -T 10 -t ecdsa -p "$port" 127.0.0.1 2>/dev/null | grep -q ecdsa; }
+usable() { [ -x "$pre/libexec/sshd-session" ] && "$pre/sbin/sshd" -t -f "$dir/sshd_config"; }
+
+if [ "$(running)" = "$(installed)" ] && answers; then
+  echo "up to date"
+  exit 0
+fi
+
+# Homebrew may still be busy: wait until the new version is complete.
+for _ in $(seq 30); do
+  if usable; then break; fi
+  sleep 5
+done
+if ! usable; then
+  echo "the installed OpenSSH is not usable; not restarting" >&2
+  exit 1
+fi
+
+echo "restarting: was $(running), installed is $(installed)"
+systemctl --user restart "$unit" || exit 1
+sleep 2
+if answers; then
+  echo "new connections work"
+else
+  echo "restarted, but new connections still fail" >&2
+  exit 1
+fi
