@@ -53,6 +53,23 @@ function h-paseo-daemon-env {
     SHELL="${login_shell}" command env "${unset_opts[@]}" "$@"
 }
 
+function h-paseo-bin {
+    : "usage: h-paseo-bin ; print the path of the paseo CLI that matches this host's daemon"
+    #: PATH alone does not decide this: a shell started by launchd puts pnpm's
+    #: directory before ~/bin, a nested shell after it. A restart from a launchd
+    #: job thus started pnpm's older CLI, which rejected a newer key in
+    #: config.json, and the daemon stayed down. So prefer the link that
+    #: daemon-activate.zsh manages; without one (\`--off'), use PATH.
+    local link store="${YPASEO_DAEMON_HOME:-${HOME}/.local/share/ypaseo-daemon}"
+    for link in "${HOME}/bin/paseo" "${HOME}/.local/bin/paseo" ; do
+        if [[ -L "${link}" && -x "${link}" && "$(command readlink "${link}")" == "${store}"/* ]] ; then
+            print -r -- "${link}"
+            return 0
+        fi
+    done
+    whence -p paseo
+}
+
 function paseo-start {
     : "usage: paseo-start [paseo daemon start options]"
     #: A daemon built from the YPaseo fork is staged by ~/.ypaseo/build-daemon.zsh
@@ -63,7 +80,10 @@ function paseo-start {
         "${activate}" || ecerr "$0: could not activate the staged YPaseo daemon; starting the current one"
         rehash
     fi
-    h-paseo-daemon-env paseo daemon start "$@"
+    #: Looked up after the activation, which may have created or moved the link.
+    local paseo_bin
+    paseo_bin="$(h-paseo-bin)" || { ecerr "$0: paseo is not installed"; return 127; }
+    h-paseo-daemon-env "${paseo_bin}" daemon start "$@"
 }
 
 function paseo-restart {
@@ -72,7 +92,9 @@ function paseo-restart {
     : "It kills every agent turn, including the caller's: from an agent, run it detached,"
     : "e.g. tmux-job-start paseo-restart zsh -ic paseo-restart"
     #: \`paseo daemon restart' keeps the supervisor, whose environment the new worker inherits.
-    command paseo daemon stop @RET
+    local paseo_bin
+    paseo_bin="$(h-paseo-bin)" || { ecerr "$0: paseo is not installed"; return 127; }
+    command "${paseo_bin}" daemon stop @RET
     paseo-start "$@"
 }
 

@@ -93,6 +93,14 @@ every personal agent on the work account (2026-11-03). Both functions drop all
 supervisor too, since `daemon restart` keeps its environment; it ends every
 agent turn, including the caller's, so run it detached from an agent.
 
+Both run the `paseo` that `h-paseo-bin` prints, which is the linked fork build
+when there is one (next section), rather than the first `paseo` on PATH. The
+order of PATH depends on how the shell was started: in a shell under launchd,
+pnpm's directory comes before `~/bin`, so an older npm CLI would start, and a
+CLI refuses a `config.json` with a key it does not know. Use `h-paseo-bin` in
+any script that a launchd job may run.
+`zshlang/tests/paseo-daemon-start.zsh` covers this.
+
 See the official [daemon lifecycle reference](https://paseo.sh/docs/cli.md#daemon-management).
 
 ### A daemon built from a fork
