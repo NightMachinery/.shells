@@ -60,12 +60,14 @@ OPEN_FOLDER = "am start -a android.intent.action.VIEW -t vnd.android.document/di
               "-d content://com.android.externalstorage.documents/document/primary%3ADocuments"
 ON_PHONE = f"{FOLDER}/{FILE}"
 
-# What Play Protect writes to the log: its verdict on the file, and that of the scan.
+# What Play Protect writes to the log: its verdict on the file, and that of the scan. On some phones it writes neither, though
+# the version is the same, so what it shows counts as well.
 VERDICT = re.compile(r"VerifyApps: Verification package=([\w.]+), id=\d+, response=(\d+)")
 SCANNED = re.compile(r"VerifyApps: JIT scan response: (\{.*\})")
 TOO_BIG = re.compile(r"VerifyApps: SAB upload size limit exceeded. SAB size is (\d+)")
 NEVER_SEEN = 9
 KNOWN = (0, 15)
+SCAN, LOOKS_SAFE, INSTALLED = "Scan app", "This app looks safe", "App installed"
 
 #: The longest that everything may take, but for what comes after a failure: up to 45 s to keep what the phone showed, and
 #: up to 30 s to switch it off.
@@ -150,6 +152,8 @@ class Phone:
 
         until(started, seconds, f"the hidden phone did not start within {seconds} s")
         until(lambda: self.shell(f"mkdir -p {FOLDER} && ls -d {FOLDER}").startswith(FOLDER), 60, "the hidden phone's storage was not ready")
+        # Other programs fill the log within seconds, and what Play Protect writes must still be there when it is looked for.
+        self.shell("logcat -G 16M")
         # Without a network Play Protect asks nothing, which would look as if it knew the APK.
         until(lambda: " 0% packet loss" in self.shell("ping -c 1 -W 3 www.google.com"), 60, "the hidden phone had no network")
         # It wakes up at the time it was saved, when Google's certificates of today may not be valid yet.
@@ -212,9 +216,9 @@ class Phone:
                     found.append((text, (left + right) // 2, (top + bottom) // 2))
         return found
 
-    def press(self, *texts):
-        """Taps the first of `texts` that shows. False when none does."""
-        seen = self.screen()
+    def press(self, *texts, seen=None):
+        """Taps the first of `texts` that shows, or did when `seen` was asked for. False when none does."""
+        seen = seen or self.screen()
         for text, x, y in seen:
             if text in texts:
                 self.shell(f"input tap {x} {y}")
@@ -230,16 +234,16 @@ class Phone:
         until(lambda: self.press(*texts), seconds, why)
 
     def logged(self, pattern):
-        """The last that Play Protect wrote that is like `pattern`."""
+        """The first that Play Protect wrote that is like `pattern`. Later ones may be about the same APK, after a restart."""
         found = pattern.findall(self.shell("logcat -d -v brief -s Finsky"))
-        return found[-1] if found else None
+        return found[0] if found else None
 
     def keep_failure(self):
         """What the phone showed and wrote last, to see what went wrong."""
         if self.process is None or self.process.poll() is not None:
             return
         texts = "\n".join(text for text, _, _ in self.screen(15))
-        log = self.shell("logcat -d -v time -s Finsky | tail -n 200", 15)
+        log = self.shell("logcat -d -v time -s Finsky | grep -v 'STU: Failed' | tail -n 400", 15)
         (HOME / "last-failure.txt").write_text(f"{texts}\n\n{log}", encoding="utf-8")
         with contextlib.suppress(subprocess.TimeoutExpired), open(HOME / "last-failure.png", "wb") as picture:
             command = [str(HOME / "sdk/platform-tools/adb"), "-s", f"localhost:{ADBD}", "exec-out", "screencap", "-p"]
@@ -274,10 +278,19 @@ def show_to_google(phone, apk):
 
     def answered():
         """Goes past what the installer asks first, such as whether to continue with an unknown app."""
-        answer = phone.logged(VERDICT)
-        if not answer:
-            phone.press("Continue", "Install", "Update")
-        return answer
+        if answer := phone.logged(VERDICT):
+            return answer
+        seen = phone.screen()
+        shown = [text for text, _, _ in seen]
+        if SCAN in shown:
+            return "the APK", NEVER_SEEN
+        if INSTALLED in shown:
+            if answer := phone.logged(VERDICT):
+                return answer
+            # Because Google knows it, or because Google was not asked.
+            raise Failed("the hidden phone installed it without asking")
+        phone.press("Continue", "Install", "Update", seen=seen)
+        return None
 
     # Asked again about an APK whose scan did not come to its end, Google calls it known, though to this phone alone.
     mark = HOME / "unfinished" / hashlib.sha256(apk.read_bytes()).hexdigest()
@@ -297,13 +310,24 @@ def show_to_google(phone, apk):
     def scanning():
         if size := phone.logged(TOO_BIG):
             raise Failed(f"its {int(size) // 1_000_000} MB of code are more than Google's scan takes")
-        return phone.press("Scan app")
+        return phone.press(SCAN)
+
+    def scanned():
+        if said := phone.logged(SCANNED):
+            return str(json.loads(said).get("verdict"))
+        seen = phone.screen()
+        if LOOKS_SAFE in [text for text, _, _ in seen]:
+            return "SAFE"
+        # The upload can break off, as Android closes the connections of programs in the background, and the Play Store may
+        # not have noticed. The phone then shows "Can't complete scan", and this button.
+        phone.press("Try again", seen=seen)
+        return None
 
     until(scanning, 40, "the question to scan the app did not come")
-    result = json.loads(until(lambda: phone.logged(SCANNED), 150, "the scan did not end"))
-    note(f"Google's scan: {result}")
-    if result.get("verdict") != "SAFE":
-        raise Flagged(str(result.get("verdict")))
+    verdict = until(scanned, 150, "the scan did not end")
+    note(f"Google's scan: {verdict}")
+    if verdict != "SAFE":
+        raise Flagged(verdict)
     mark.unlink()
     return True
 

@@ -54,15 +54,21 @@ elif "input tap" in asked:
     phone["tapped"].append(shows[x // 10])
     phone["at"] += 1
     keep(phone)
-elif "logcat -d -v brief" in asked:
+elif "logcat -d -v brief" in asked and not phone["quiet"]:
     if phone["at"] >= 3: print("I/Finsky  ( 99): [1] VerifyApps: Verification package=org.example.one, id=4, response=%d, upload_requested=false" % phone["response"])
+    if phone["at"] >= 3 and phone["restarts"]: print("I/Finsky  ( 100): [1] VerifyApps: Verification package=org.example.one, id=4, response=15, upload_requested=false")
     if phone["at"] >= 3 and phone["big"]: print("I/Finsky  ( 99): [1] VerifyApps: SAB upload size limit exceeded. SAB size is 19613467 bytes.")
-    if phone["at"] >= 4 and phone["scan"]: print('I/Finsky  ( 99): [1] VerifyApps: JIT scan response: {{"verdict":"%s"}}' % phone["scan"])
+    tries = phone["at"] - 3
+    if tries > 0 and phone["breaks"]: print("E/Finsky  ( 99): [1] VerifyApps: JIT scan failed")
+    if tries > phone["breaks"] and phone["scan"]: print('I/Finsky  ( 99): [1] VerifyApps: JIT scan response: {{"verdict":"%s"}}' % phone["scan"])
 '''
 
 SCREENS = [["Files in Documents", "app.apk"], ["Your phone is more vulnerable to unknown apps", "Cancel", "Continue"],
            ["Install this app?", "One", "Cancel", "Install"],
            ["App scan recommended", "More details", "Scan app", "Don't install app"], ["Scanning…"]]
+LOOKS_SAFE = ["This app looks safe", "One", "You can continue to install it", "Install", "Don't install"]
+INSTALLED = ["App installed", "One", "Done", "Open"]
+BROKEN_OFF = ["Can't complete scan", "One", "Check your internet connection and try again", "Try again", "Cancel and don't install"]
 
 
 class ScanTest(unittest.TestCase):
@@ -82,8 +88,10 @@ class ScanTest(unittest.TestCase):
         path.write_text(text)
         path.chmod(0o755)
 
-    def phone(self, response=9, scan='SAFE', late=0, left=(), big=False, screens=SCREENS):
-        state = dict(screens=screens, at=0, tapped=[], response=response, scan=scan, late=late, left=left, big=big)
+    def phone(self, response=9, scan='SAFE', late=0, left=(), big=False, breaks=0, quiet=False, restarts=False, screens=None):
+        screens = screens or [*SCREENS[:4], *[BROKEN_OFF] * breaks, SCREENS[4]]
+        state = dict(screens=screens, at=0, tapped=[], response=response, scan=scan, late=late, left=left, big=big, breaks=breaks,
+                     quiet=quiet, restarts=restarts)
         (self.home / 'phone.json').write_text(json.dumps(state))
 
     def begin(self, *arguments, **constants):
@@ -150,9 +158,31 @@ class ScanTest(unittest.TestCase):
         self.assertFalse(self.runs())
 
     def test_one_that_is_too_big_for_the_scan_is_not_said_to_be_known(self):
-        self.phone(big=True, screens=[*SCREENS[:3], ['App installed', 'One', 'Done', 'Open']])
+        self.phone(big=True, screens=[*SCREENS[:3], INSTALLED])
         code, said, _ = self.end(self.begin())
         self.assertEqual((code, said), (1, "Not shown to Google: its 19 MB of code are more than Google's scan takes. Your phone may ask to scan this APK."))
+
+    def test_a_scan_that_breaks_off_is_tried_again(self):
+        self.phone(breaks=2)
+        code, said, err = self.end(self.begin(LIMIT=20))
+        self.assertEqual((code, said), (0, "Google has scanned this APK, so your phone shouldn't ask to scan it."), err)
+        self.assertEqual(self.tapped(), ['app.apk', 'Continue', 'Install', 'Scan app', 'Try again', 'Try again'])
+
+    def test_a_phone_that_logs_nothing_is_read_from_its_screen(self):
+        self.phone(quiet=True, screens=[*SCREENS[:4], LOOKS_SAFE])
+        code, said, err = self.end(self.begin(LIMIT=20))
+        self.assertEqual((code, said), (0, "Google has scanned this APK, so your phone shouldn't ask to scan it."), err)
+        self.assertEqual(self.tapped(), ['app.apk', 'Continue', 'Install', 'Scan app'])
+        # Known to Google, or was Google not asked? The screen does not tell.
+        self.phone(quiet=True, screens=[*SCREENS[:3], INSTALLED])
+        code, said, err = self.end(self.begin(LIMIT=20))
+        self.assertEqual((code, said), (1, 'Not shown to Google: the hidden phone installed it without asking. Your phone may ask to scan this APK.'), err)
+
+    def test_an_answer_after_the_play_store_restarted_does_not_count(self):
+        self.phone(restarts=True, screens=[*SCREENS[:3], INSTALLED])
+        code, said, err = self.end(self.begin(LIMIT=12))
+        self.assertEqual(code, 1, err)
+        self.assertTrue(said.startswith('Not shown to Google: '), said)
 
     def test_an_apk_whose_scan_broke_off_is_not_said_to_be_known(self):
         self.phone(scan='')

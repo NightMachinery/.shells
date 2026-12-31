@@ -49,9 +49,13 @@ the two lines under it) and run `--setup` again.
 
 ## How it knows
 
-It reads Play Protect's own log rather than guess from the screen: `Verification
-package=…, response=N`, where 9 is "never seen" and 0 or 15 "known", and then
-`JIT scan response: {"verdict":"SAFE"}`. Traps this avoids:
+It reads Play Protect's own log: `Verification package=…, response=N`, where 9 is
+"never seen" and 0 or 15 "known", and then `JIT scan response:
+{"verdict":"SAFE"}`. On some phones the same version of the Play Store writes
+neither line, so the screen counts too: the button "Scan app" means "never seen",
+and "This app looks safe" a good scan. An APK that such a phone installs without a
+question is not said to be known, as the screen looks the same when Google was
+not asked. Traps this avoids:
 
 - Without a network Play Protect asks nothing, which looks like "known". So the
   phone's network is checked first, and its clock, which could still be at the
@@ -63,7 +67,18 @@ package=…, response=N`, where 9 is "never seen" and 0 or 15 "known", and then
 - Once a phone has asked about an APK and its scan did not come to an end, Google
   calls that APK known, but only to that phone. So such a try is remembered
   (`unfinished/`), and a second one is not taken for a success. A new build is
-  another file, and `--setup` makes another phone.
+  another file. For the same file, make a second phone beside the usual one, as
+  below.
+- An upload can break off as soon as it starts (`Broken pipe`), probably because
+  Android closes the connections of programs in the background and the Play Store
+  has not noticed. Play Protect then offers "Try again", and the program taps
+  that.
+- An update of Google's services restarts the Play Store. If the phone was saved
+  shortly before one, that happens in the middle of every scan. The Play Store
+  then asks Google again, which now calls the APK known, and lets it through. So
+  only Google's first answer counts, and the setup waits for the updates, which
+  came 5 to 11 minutes after the first start. `--refresh` helps a phone that was
+  saved too early.
 - An `adb install` is let through without a check, which is why the APK is opened
   in the phone's Files app. It lies in Documents, because for a file in Download
   the installer asks whether whoever fetched it, here adb, may install apps.
@@ -84,6 +99,18 @@ phone showed, and Play Protect's log) and `emulator.log`.
 
 `python/tests/test_apk_play_protect_scan.py` tests all of this but Google and
 the emulator themselves, in about a minute, with stand-ins for both.
+
+## An APK whose scan broke off
+
+Google takes a second try from another phone. This makes one beside the usual
+phone, without a download, shows it the APK, and removes it. It takes 10 to 25
+minutes, and needs the emulator's slot as above:
+
+    home=~/.cache/apk-scan-second
+    mkdir -p "${home}" && ln -s ~/.cache/apk-scan/sdk "${home}/sdk"
+    APK_SCAN_HOME="${home}" apk_play_protect_scan.py --setup
+    APK_SCAN_HOME="${home}" apk_play_protect_scan.py some.apk
+    rm -r "${home}"
 
 ## What was measured (@Opus5.6 [2026-12-29 Tue])
 
