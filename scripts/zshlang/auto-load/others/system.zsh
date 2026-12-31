@@ -1817,9 +1817,15 @@ possible. Selectors: see [agfi:h-brightness-select]."
         fi
     fi
 
+    #: What this pass is about to blank, for [agfi:h-display-black-loop] to hold
+    #: dark without another listing: <display-id> TAB built-in|external.
+    typeset -ga h_display_black_touched
+    h_display_black_touched=()
+
     local ret=0
     for line in "${todo[@]}" ; do
         f=("${(@ps:\t:)line}")
+        h_display_black_touched+=("$f[7]"$'\t'"$f[5]")
 
         if [[ "$f[2]" != none ]] ; then
             brightness-set-$f[2] 0 "$f[3]" || ret=$?
@@ -2020,6 +2026,44 @@ typeset -g DISPLAY_BLACK_LOOP_MARKER='DBLACK_LOOP_MARKER'
 #: there is only as much room as the shell reserved. @seeAlso the note in
 #: [agfi:fairgrad-paper-build].
 
+display_black_full_s="${display_black_full_s:-60}"
+#: How often the keep-blank loop repeats a full [agfi:display-black-on] when
+#: nothing seems to have changed. See [agfi:h-display-black-loop].
+
+function h-display-black-hold {
+    : "usage: h-display-black-hold <signature> <built-in-ids> <external-ids>
+Prints the signature of the attached displays (the primary one, then every id
+and UUID). When it equals the one given, also puts the listed displays (comma
+separated CGDirectDisplayIDs) back to black: backlight 0 for the built-in ones,
+a zero gamma table for the external ones. When it differs, nothing is touched,
+since the ids may belong to other displays by now.
+
+All of it happens inside the running Hammerspoon, so it starts no program that
+talks to the window server; see [agfi:h-display-black-loop] for why."
+    ##
+    local sig="$1" dark="$2" gamma="$3"
+
+    #: No assert: a Hammerspoon that is hung or reloading is expected here, and
+    #: the caller has a fallback.
+    hammerspoon_assert_p=n h-hammerspoon-eval "
+        local dark, gamma = {}, {}
+        for _, i in ipairs({${dark}}) do dark[i] = true end
+        for _, i in ipairs({${gamma}}) do gamma[i] = true end
+        local screens, ids = hs.screen.allScreens(), {}
+        for _, s in ipairs(screens) do ids[#ids + 1] = s:id() .. ':' .. (s:getUUID() or '-') end
+        table.sort(ids)
+        local p = hs.screen.primaryScreen()
+        local sig = (p and p:id() or '-') .. ' ' .. table.concat(ids, ' ')
+        if sig == '${sig}' then
+            local zero = {red = 0, green = 0, blue = 0}
+            for _, s in ipairs(screens) do
+                if dark[s:id()] and (s:getBrightness() or 0) > 0 then s:setBrightness(0) end
+                if gamma[s:id()] then s:setGamma(zero, zero) end
+            end
+        end
+        return sig"
+}
+
 function h-display-black-loop {
     : "usage: h-display-black-loop <interval> <selector>
 The body of [agfi:display-black-on-loop]. A function rather than an inline
@@ -2035,7 +2079,62 @@ rather than an assignment."
     #: listing tool here without stalling a key or the re-assert loop.
     ensure-dep-brightness @RET
 
-    lo_s="$dur" loop display-black-on "$sel"
+    #: Not simply `loop display-black-on'. Every start of a program that asks
+    #: macOS about displays (`brightness', `m1ddc', even a bare
+    #: CGGetOnlineDisplayList) leaves one mach port behind in WindowServer, for
+    #: good (macOS 27.3.1). At three starts every 5s that reached the kernel's
+    #: limit of about 300k ports within days, and macOS killed WindowServer,
+    #: which logs the user out. So the frequent check goes through the running
+    #: Hammerspoon, and the full pass runs only when:
+    #:   - it is the first one;
+    #:   - the remembered levels changed under us, e.g. a bare
+    #:     [agfi:display-black-off];
+    #:   - the attached displays changed;
+    #:   - display_black_full_s has passed, and the quick check cannot vouch for
+    #:     the result: an external panel is blanked (a lost or undone DDC write
+    #:     does not show), the last pass failed, or Hammerspoon did not answer.
+    zmodload zsh/datetime @RET
+
+    local sig last='' saved='' due full_ok='' touched
+    local -F full_at=0
+    local -a dark=() gamma=()
+    while true ; do
+        due=''
+        #: Compared before anything is darkened: a full pass that finds no
+        #: remembered level reads the current one, and must not read our zero.
+        if (( full_at )) && [[ "$(display_black_saved_get)" == "$saved" ]] ; then
+            sig="$(h-display-black-hold "$last" "${(j:,:)dark}" "${(j:,:)gamma}")" || sig=''
+        else
+            due=y
+            sig="$(h-display-black-hold '' '' '')" || sig=''
+        fi
+
+        if [[ -n "$sig" && "$sig" != "$last" ]] ; then
+            due=y
+        elif (( EPOCHREALTIME - full_at >= display_black_full_s )) ; then
+            [[ -z "$sig" || -z "$full_ok" ]] && due=y
+            (( $#gamma )) && due=y
+        fi
+
+        if [[ -n "$due" ]] ; then
+            typeset -ga h_display_black_touched
+            h_display_black_touched=()
+            if display-black-on "$sel" ; then full_ok=y ; else full_ok='' ; fi
+
+            dark=() gamma=()
+            for touched in "${h_display_black_touched[@]}" ; do
+                case "$touched" in
+                    *$'\t'built-in) dark+=("${touched%%$'\t'*}") ;;
+                    *) gamma+=("${touched%%$'\t'*}") ;;
+                esac
+            done
+            saved="$(display_black_saved_get)" || saved=''
+            [[ -n "$sig" ]] && last="$sig"
+            full_at=$EPOCHREALTIME
+        fi
+
+        sleep "$dur"
+    done
 }
 
 function display-black-loop-p {
@@ -2057,8 +2156,8 @@ seconds (default 5). Stop it with [agfi:display-black-off-loop]. Selectors: see
     kill-marker "$DISPLAY_BLACK_LOOP_MARKER" || true
 
     #: The brish variant, so the loop outlives the terminal that started it.
-    #: [agfi:loop] runs its first iteration immediately, so the screen goes
-    #: black now rather than in `dur' seconds.
+    #: The first pass runs immediately, so the screen goes black now rather
+    #: than in `dur' seconds.
     awaysh-bnamed "$DISPLAY_BLACK_LOOP_MARKER" h-display-black-loop "$dur" "$sel"
 }
 

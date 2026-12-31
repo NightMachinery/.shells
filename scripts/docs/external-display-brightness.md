@@ -157,6 +157,7 @@ Environment variables, overridable per call.
     display_black_restore_floor_brightness  the lowest level a restore writes, and the
     display_black_restore_floor_contrast    lowest fresh reading a blackout believes
     display_level_last_good_prefix          redis key prefix of the last-good levels
+    display_black_full_s   60     how often the keep-blank loop repeats a full pass
     ddc_log_file, ddc_log_max_kb            the DDC log; see "The DDC log"
 
 The values live in `system.zsh`, next to each knob.
@@ -349,9 +350,38 @@ Not `pgrep -fl`. `mark-me` rewrites the loop's argv in place, and what `-l`
 then prints for it runs on into the process's environment, credentials
 included.
 
-The loop body is just `display-black-on`, so a display plugged in while the loop
-is running gets blanked on the next tick, and raising the brightness by hand is
-undone within `lo_s` seconds.
+A display plugged in while the loop is running gets blanked on the next tick,
+and raising the built-in panel's brightness by hand is undone within `lo_s`
+seconds. An external panel's own brightness, changed by hand, is floored again
+within `display_black_full_s` (60) seconds; its image stays black meanwhile.
+
+### Why the loop does not run `brightness` and `m1ddc` every time
+
+Every start of a program that asks macOS about displays leaves one mach port
+behind in WindowServer, and nothing frees it until the user logs out. Measured
+on macOS 27.3.1 (26C91), scion, 2026-12-31, 40 starts each:
+
+    m1ddc display list detailed                          +42 ports
+    brightness -l                                        +42
+    a C program that only calls CGGetOnlineDisplayList   +41
+    the same program without that call                    -6
+    hs -c (talks to the running Hammerspoon)              +3, the idle rate
+
+So it is macOS's bug, and not one in either tool. The loop used to start three
+such programs every 5 seconds. The kernel kills a process at about 300,000
+ports, and killing WindowServer logs the user out. That happened on mb2 on
+2026-12-31, at 305,834 ports.
+
+The loop therefore does its frequent check inside the running Hammerspoon
+(`h-display-black-hold`), which starts no such program, and falls back to a full
+`display-black-on` only for the cases listed in `h-display-black-loop`: with
+just a built-in panel, that is once at the start; with an external one, once
+every `display_black_full_s` seconds. To watch the count:
+
+    top -l 1 -pid $(pgrep -x WindowServer) -stats pid,ports
+
+`brightness-auto-loop` still starts these tools on every cycle, so do not leave
+it running for days.
 
 ### Why a remembered level is never zero
 
