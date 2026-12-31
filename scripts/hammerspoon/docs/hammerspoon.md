@@ -497,6 +497,25 @@ The installed mpv is 0.37 (`/opt/homebrew/bin/mpv` is a hand-made link to
 `/Applications/mpv.app`); Homebrew's 0.41 is installed but not linked. The
 Space move needs neither changed.
 
+## `hs` hangs after WindowServer died
+
+When WindowServer is killed, macOS logs the user out, but tmux, the Brish garden
+and the Paseo daemon survive. After the next login they are still outside the
+new desktop session: `launchctl managername` prints `Background` instead of
+`Aqua`, `lsappinfo front` prints `[ NULL ]`, and `hs` hangs although Hammerspoon
+is healthy. `reattach-to-user-namespace` does not help on macOS 27.
+
+`bash/hs-session.sh` works around it. In such a shell it runs `hs` as a one-shot
+launchd job in the desktop session (about 0.1 s per call); elsewhere it runs the
+real `hs` directly. Install it with:
+
+```zsh
+ln -sfn ~/scripts/bash/hs-session.sh ~/bin/hs
+```
+
+Other commands that need the desktop session still fail there. Only restarting
+those programs from the desktop, or restarting the Mac, repairs them fully.
+
 ## The ipc print recursion fix
 
 `hs -c` used to wedge whenever anything printed to the Hammerspoon console
