@@ -497,24 +497,31 @@ The installed mpv is 0.37 (`/opt/homebrew/bin/mpv` is a hand-made link to
 `/Applications/mpv.app`); Homebrew's 0.41 is installed but not linked. The
 Space move needs neither changed.
 
-## `hs` hangs after WindowServer died
+## `hs` says Hammerspoon is not running after WindowServer died
 
 When WindowServer is killed, macOS logs the user out, but tmux, the Brish garden
 and the Paseo daemon survive. After the next login they are still outside the
 new desktop session: `launchctl managername` prints `Background` instead of
-`Aqua`, `lsappinfo front` prints `[ NULL ]`, and `hs` hangs although Hammerspoon
-is healthy. `reattach-to-user-namespace` does not help on macOS 27.
+`Aqua`, and macOS lists no running applications there. `hs` checked that list
+first, showed a "Hammerspoon is not running" dialog and hung until it was
+answered, although Hammerspoon was reachable.
 
-`bash/hs-session.sh` works around it. In such a shell it runs `hs` as a one-shot
-launchd job in the desktop session (about 0.1 s per call); elsewhere it runs the
-real `hs` directly. Install it with:
+Our fork's `hs` now tries Hammerspoon's message port before it asks (DroppedSpoon,
+`extensions/ipc/cli/hs.m`). An installed app older than that fix can be bridged
+with a separate build, without touching the signed app:
 
 ```zsh
-ln -sfn ~/scripts/bash/hs-session.sh ~/bin/hs
+clang -fmodules -fobjc-arc -O2 ~/code/misc/DroppedSpoon/extensions/ipc/cli/hs.m -ledit -o ~/.local/libexec/hs
+ln -sfn ~/.local/libexec/hs ~/bin/hs
+ln -sfn ~/.local/libexec/hs /opt/homebrew/bin/hs
 ```
 
-Other commands that need the desktop session still fail there. Only restarting
-those programs from the desktop, or restarting the Mac, repairs them fully.
+After updating the app, point both links back to
+`/Applications/DroppedSpoon.app/Contents/Frameworks/hs/hs`. `hs -a` never shows
+the dialog; it exits with 75 when Hammerspoon is not running.
+
+Other commands that need the desktop session, such as `lsappinfo front`, still
+fail in those shells until the programs are restarted from the desktop.
 
 ## The ipc print recursion fix
 
