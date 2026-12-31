@@ -31,16 +31,16 @@ working directory and no `PATH`, and works with the Python 3.9 of macOS.
 
 ## Set up
 
-    apk_play_protect_scan.py --setup        # once per computer, 6 min and a download
+    apk_play_protect_scan.py --setup        # once per computer, 10 to 20 min and a download
     apk_play_protect_scan.py --self-test    # a made-up app: first new to Google, then known
 
 The setup downloads Android 17 with the Play Store (2.3 GB, checked against
-Google's checksum), starts it, gives its Play Store time to update itself,
-rehearses a scan with a made-up app, and saves the state. No Google account is
-involved. Everything is in `~/.cache/apk-scan` (`APK_SCAN_HOME`), about 8 GB,
-which may be a link to another disk. It needs the Android SDK (`ANDROID_HOME`, or
-the usual place) with the emulator, platform-tools, a platform and build-tools,
-and a JDK for the made-up app.
+Google's checksum), starts it, waits until its Google parts have updated
+themselves (20 minutes at most), rehearses a scan with a made-up app, and saves
+the state. No Google account is involved. Everything is in `~/.cache/apk-scan`
+(`APK_SCAN_HOME`), about 8 GB, which may be a link to another disk. It needs the
+Android SDK (`ANDROID_HOME`, or the usual place) with the emulator,
+platform-tools, a platform and build-tools, and a JDK for the made-up app.
 
 `--refresh` starts the saved phone, gives its Play Store five more minutes to
 update itself, and saves it again. Run it when scans begin to fail, or every few

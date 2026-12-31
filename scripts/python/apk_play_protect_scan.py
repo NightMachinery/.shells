@@ -447,15 +447,27 @@ def make_phone():
     (folder / "config.ini").write_text("".join(f"{key}={value}\n" for key, value in settings.items()))
 
 
+def updated(phone):
+    """Whether the phone has newer Google parts than it came with."""
+    return all("/data/app/" in phone.shell(f"pm path {package}") for package in ("com.android.vending", "com.google.android.gms"))
+
+
 def settle_and_save(phone, seconds):
     """Lets the phone update its Google parts, rehearses a scan, and keeps the state it is in then."""
     phone.shell(
         "svc power stayon true; wm dismiss-keyguard; for scale in window_animation transition_animation animator_duration; "
         "do settings put global ${scale}_scale 0; done"
     )
+    # They update themselves within five to eleven minutes of the first start. Were the phone saved just before that, the update
+    # would come in the middle of every scan, and with it a restart of the Play Store.
+    begun = time.monotonic()
+    while not updated(phone) and time.monotonic() - begun < 1200:
+        time.sleep(5)
+    note(f"its Google parts {'are up to date' if updated(phone) else 'have not updated themselves'} after {time.monotonic() - begun:.0f} s")
     note(f"letting it settle for {seconds} s")
     time.sleep(seconds)
-    note(f"its Play Store: {phone.shell('dumpsys package com.android.vending | grep -m1 versionName').strip()}")
+    for package in ("com.android.vending", "com.google.android.gms"):
+        note(f"{package}: {phone.shell(f'dumpsys package {package} | grep -m1 versionName').strip()}")
     with tempfile.TemporaryDirectory(dir=HOME) as folder:
         if not show_to_google(phone, made_up_apk(folder)):
             raise Failed("the rehearsal went wrong: Google says it knows an app that was only just made up")
@@ -471,7 +483,7 @@ def settle_and_save(phone, seconds):
 def setup():
     make_phone()
     with hidden_phone("-no-snapshot", "-wipe-data", seconds=300) as phone:
-        settle_and_save(phone, 240)
+        settle_and_save(phone, 120)
 
 
 def refresh():
